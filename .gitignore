@@ -1,0 +1,5 @@
+/pickpick
+/dist/
+secrets.yaml
+*.db
+*.db-journal

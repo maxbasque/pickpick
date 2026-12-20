@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=PickPick
+GenericName=Movie recommendations
+Comment=Find something to watch
+Exec=__BIN__
+Icon=__ICON__
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=movie;film;recommend;
+StartupWMClass=pickpick

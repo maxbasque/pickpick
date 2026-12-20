@@ -1,0 +1,52 @@
+# Tests on every push. The macOS app (.dmg artifact) is built for v* tags or by
+# hand (Actions > build > Run workflow), because macOS minutes cost more.
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - run: make check test
+
+  macos:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - run: deno test --allow-all
+      - run: brew install create-dmg
+      - run: ./packaging/macos/build-app.sh 0.0.0
+
+      - name: Smoke test, server and SQLite search
+        run: |
+          "dist/PickPick.app/Contents/MacOS/PickPick" serve &
+          pid=$!
+          for i in $(seq 50); do curl -fs -o /dev/null http://127.0.0.1:7474/ && break; sleep 0.2; done
+          curl -fsS "http://127.0.0.1:7474/results?q=godf" | grep -q "The Godfather"
+          kill "$pid"; wait "$pid" || true
+
+      - name: Smoke test, the app opened through Finder
+        run: |
+          open "dist/PickPick.app"
+          for i in $(seq 75); do curl -fs -o /dev/null http://127.0.0.1:7474/ && break; sleep 0.2; done
+          curl -fsS "http://127.0.0.1:7474/results?q=godf" | grep -q "The Godfather"
+          sleep 5
+          pgrep -f "Contents/MacOS/PickPick" >/dev/null     # the window didn't crash it
+          osascript -e 'quit app "PickPick"' || pkill -f "Contents/MacOS/PickPick"
+          sleep 3
+          ! pgrep -f "Contents/MacOS/PickPick"              # quitting stops everything
+
+      - uses: actions/upload-artifact@v4
+        with: { name: PickPick-dmg, path: dist/*.dmg }
