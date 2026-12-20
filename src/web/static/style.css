@@ -93,7 +93,7 @@ button[aria-pressed="true"] { background: var(--raised); border-color: var(--acc
 .rows li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-top: 1px solid var(--border); }
 .rows .name { color: var(--text-hi); min-width: 0; overflow-wrap: anywhere; }
 .rows .actions { flex: none; }
-#more { margin-top: 1rem; }
+#more, #more-picks { margin-top: 1rem; }
 .inline { display: flex; gap: .5rem; max-width: 30rem; }
 .inline input { flex: 1; min-width: 0; padding: .45rem .75rem; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .tmdb { margin-right: .4rem; }

@@ -39,12 +39,13 @@ What has actually been built, decided and checked. Update it at the end of each 
 - **Genres:** each source's claim is kept. Confidence is the weighted share of the sources able to claim it that do (TMDB has no Film Noir; IMDb stops at three genres).
 - **Vibes:** `data/vibes.json` maps about 70 moods to Tag Genome tags, and `data/keyword-vibes.json` to TMDB's words for movies outside the genome. A movie needs actual evidence of every vibe asked for.
 - **Similarity:** Tag Genome cosine (square-root spread weighting), genre overlap, shared TMDB keywords (rare ones count most) and shared crew. `data/ignored-tags.json` keeps acclaim, formats, people's names and TMDB tone words out of it.
+- **How many:** 10 picks, then "Show 10 more" up to 50 (`n` in the address). Longer lists draw on a deeper pool so they stay varied. The terminal version still gives 5 (`--count`).
 - **Ranking:** weighted mean of what was asked (`data/weights.json`). IMDb rating counts only for movies that fit, then maximal-marginal-relevance diversity.
 - **Seen data:** `user.db`, separate from the catalogue, so rebuilds never touch it.
 
 ## Checks
 
-- `make test`: 49 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks, the Letterboxd parser, matching, re-import and fixes, with a fake TMDB).
+- `make test`: 50 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks, the Letterboxd parser, matching, re-import and fixes, with a fake TMDB).
 - `make check`: type check, lint, formatting.
 - `make golden`: 19 requests against the real catalogue, each with movies that should and shouldn't appear. Run it after touching anything in `data/`. All 19 pass.
 - UI checked with screenshots of the real window, run in a hidden nested KDE session.

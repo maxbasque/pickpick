@@ -100,7 +100,8 @@ export class Engine {
       }),
     }));
     scored.sort((a, b) => b.scores.total - a.scores.total || b.votes - a.votes);
-    const { pool, lambda } = weights.diversity;
+    // a longer list needs a deeper pool to stay varied
+    const { lambda } = weights.diversity, pool = Math.max(weights.diversity.pool, 3 * q.count);
     return diversify(scored.slice(0, pool), q.count, lambda, (c) => c.scores.total, (a, b) => this.#alike(a.id, b.id))
       .map((c) => ({ ...this.#explain(c, q), seen: seen.get(c.id) }));
   }

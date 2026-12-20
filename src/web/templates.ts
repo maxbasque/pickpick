@@ -5,7 +5,7 @@ import { norm, type Summary } from "../import/letterboxd.ts";
 import { imdbId, type Movie } from "../db/catalogue.ts";
 import type { Pick } from "../engine.ts";
 import { html, type Safe } from "./html.ts";
-import { asksSomething, type Chip, type Request } from "./query.ts";
+import { asksSomething, type Chip, MAX_PICKS, PICKS, type Request } from "./query.ts";
 
 type Tab = "pick" | "seen" | "settings";
 
@@ -109,7 +109,12 @@ export function panel(r: Request, picks: Pick[], examples: { href: string; text:
         `
       }> all together in one movie</label></li>`
     }</ul>`;
-  return html`${chips}${!asksSomething(r) ? intro(examples) : picks.length === 0 ? nothing(r) : picks.map(card)}`;
+  // a full page may have more behind it
+  const more = picks.length === r.query.count && r.query.count < MAX_PICKS &&
+    html`<button type="button" id="more-picks" data-n="${r.query.count + PICKS}">Show ${PICKS} more</button>`;
+  return html`${chips}${
+    !asksSomething(r) ? intro(examples) : picks.length === 0 ? nothing(r) : html`${picks.map(card)}${more}`
+  }`;
 }
 
 function intro(examples: { href: string; text: string }[]): Safe {

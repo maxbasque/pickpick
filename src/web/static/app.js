@@ -38,7 +38,10 @@ async function swap(target, url) {
 
 const params = new URLSearchParams(location.search);
 
-function refresh() {
+// refresh shows the picks for params. Asking something else starts again from
+// the first page of picks, unless keep says not to.
+function refresh(keep = false) {
+  if (!keep) params.delete("n");
   const query = params.size > 0 ? "?" + params : "";
   history.replaceState(null, "", "/" + query);
   return swap("#panel", "/panel" + query);
@@ -136,6 +139,12 @@ if (ask) {
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
 
   $("#panel").addEventListener("click", (e) => {
+    const more = e.target.closest("#more-picks");
+    if (more) {
+      more.disabled = true;
+      params.set("n", more.dataset.n);
+      return refresh(true);
+    }
     const chip = e.target.closest(".chip");
     if (!chip) return;
     params.delete(chip.dataset.kind, chip.dataset.value);

@@ -130,3 +130,14 @@ Deno.test("a Letterboxd export can be imported and fixed by hand", async () => {
   );
   assertEquals(evil.status, 403);
 });
+
+Deno.test("picks come ten at a time, up to fifty", async () => {
+  const count = (body: string) => body.split('class="pick"').length - 1;
+  const first = await text("/panel?genre=Crime");
+  assertEquals(count(first), 4); // the fixture has only four crime movies
+  assert(!first.includes("more-picks"));
+  const engine = app.engine!;
+  const { readRequest } = await import("./query.ts");
+  const q = (s: string) => readRequest(new URLSearchParams(s), engine).query.count;
+  assertEquals([q(""), q("n=20"), q("n=3"), q("n=999"), q("n=x")], [10, 20, 10, 50, 10]);
+});

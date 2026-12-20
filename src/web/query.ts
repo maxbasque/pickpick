@@ -55,6 +55,7 @@ export function readRequest(p: URLSearchParams, engine: Engine): Request {
     return vibe && { value: vibe, label: vibe.name };
   });
   const mode = p.get("mode");
+  const n = number("n");
   return {
     chips,
     query: {
@@ -68,10 +69,13 @@ export function readRequest(p: URLSearchParams, engine: Engine): Request {
       minRuntime: number("min"),
       maxRuntime: number("max"),
       mode: (mode === "new" || mode === "rewatch" ? mode : "any") as Mode,
-      count: 5,
+      count: Math.min(MAX_PICKS, Math.max(PICKS, n ?? PICKS)),
     },
   };
 }
+
+// A page of picks, and how far "Show more" goes.
+export const PICKS = 10, MAX_PICKS = 50;
 
 // asksSomething tells an empty page from a request.
 export function asksSomething({ query: q, chips }: Request): boolean {
