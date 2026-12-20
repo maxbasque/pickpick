@@ -14,6 +14,8 @@ pickpick rec --like "Heat" --vibe melancholic   # picks in the terminal
 
 The first launch downloads about 1.6 GB from IMDb and MovieLens and builds the catalogue (about 110 MB) in a few minutes. With a TMDB token (Settings), it then looks up every movie there too: about 25 minutes the first time, while the app is already usable. TMDB's data is renewed before it is six months old, as its terms require. The data is for personal, non-commercial use, so it can't ship with the app.
 
+See [`PROGRESS.md`](PROGRESS.md) for what's done, the decisions behind it, and what's next.
+
 ## Where things are
 
 - `src/ingest/` downloads the sources and builds `movies.db`
