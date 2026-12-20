@@ -12,7 +12,11 @@ What has actually been built, decided and checked. Update it at the end of each 
 4. **Done: TMDB.** Posters, summaries, a third genre source, and keywords for recent movies. All 49,489 lookups done; 87 movies unknown to TMDB.
 5. **Done: interface.** Chips and autocomplete, year and runtime filters, Anything / New to me / Rewatch, Seen page, "Don't suggest", Settings with first-run setup and token entry.
 6. **Done: Letterboxd import.** Settings > Letterboxd, or `pickpick import-letterboxd <zip>`. On the real export of 1,009 films: 976 matched by title and year, 31 more found through TMDB (low-vote films, videos and TV movies, which the next catalogue update adds), 2 left to check (a TV miniseries and a film IMDb doesn't list). Re-importing changes nothing.
-7. **Next: polish.** Weight tuning from real use, `make install` on the main machine, a tagged `.dmg` release.
+7. **Polish, in progress.**
+   - **Weights checked against real ratings:** 80 "like this" requests for films rated 4★+, scoring the picks you've also rated. More weight on IMDb rating raised the average (3.90★ to 4.03★ at 0.2), but mostly by suggesting famous films: *Anora* brought *The Godfather Part II*, *Le Samouraï* lost its French noirs. Weights stay as they were; other changes were within noise.
+   - **Installed** on the Bazzite machine with `make install` (2026-12-20).
+   - **Releases:** a `v*` tag builds the `.dmg` and publishes a GitHub release. First one: v0.1.0.
+   - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions
 

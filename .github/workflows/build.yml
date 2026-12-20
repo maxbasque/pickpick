@@ -1,5 +1,6 @@
 # Tests on every push. The macOS app (.dmg artifact) is built for v* tags or by
-# hand (Actions > build > Run workflow), because macOS minutes cost more.
+# hand (Actions > build > Run workflow), because macOS minutes cost more. A v*
+# tag also becomes a GitHub release with the .dmg attached.
 name: build
 
 on:
@@ -27,7 +28,11 @@ jobs:
         with: { deno-version: v2.x }
       - run: deno test --allow-all
       - run: brew install create-dmg
-      - run: ./packaging/macos/build-app.sh 0.0.0
+      - name: Build the app
+        run: |
+          version=0.0.0
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then version="${GITHUB_REF_NAME#v}"; fi
+          ./packaging/macos/build-app.sh "$version"
 
       - name: Smoke test, server, search and picks
         run: |
@@ -52,3 +57,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with: { name: PickPick-dmg, path: dist/*.dmg }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: PickPick-dmg }
+      - run: gh release create "$GITHUB_REF_NAME" PickPick-*.dmg --repo "$GITHUB_REPOSITORY" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
