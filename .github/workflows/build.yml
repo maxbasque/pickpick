@@ -29,19 +29,21 @@ jobs:
       - run: brew install create-dmg
       - run: ./packaging/macos/build-app.sh 0.0.0
 
-      - name: Smoke test, server and SQLite search
+      - name: Smoke test, server, search and picks
         run: |
+          deno run -A src/testutil.ts "$HOME/Library/Application Support/pickpick/movies.db"
           "dist/PickPick.app/Contents/MacOS/PickPick" serve &
           pid=$!
           for i in $(seq 50); do curl -fs -o /dev/null http://127.0.0.1:7474/ && break; sleep 0.2; done
-          curl -fsS "http://127.0.0.1:7474/results?q=godf" | grep -q "The Godfather"
+          curl -fsS "http://127.0.0.1:7474/suggest?q=godf" | grep -q "The Godfather"
+          curl -fsS "http://127.0.0.1:7474/?like=113277" | grep -q "Collateral"
           kill "$pid"; wait "$pid" || true
 
       - name: Smoke test, the app opened through Finder
         run: |
           open "dist/PickPick.app"
           for i in $(seq 75); do curl -fs -o /dev/null http://127.0.0.1:7474/ && break; sleep 0.2; done
-          curl -fsS "http://127.0.0.1:7474/results?q=godf" | grep -q "The Godfather"
+          curl -fsS "http://127.0.0.1:7474/?like=113277" | grep -q "Collateral"
           sleep 5
           pgrep -f "Contents/MacOS/PickPick" >/dev/null     # the window didn't crash it
           osascript -e 'quit app "PickPick"' || pkill -f "Contents/MacOS/PickPick"

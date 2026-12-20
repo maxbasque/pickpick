@@ -1,0 +1,264 @@
+import type { Catalogue, Movie } from "./db/catalogue.ts";
+import { diversify } from "./core/diversify.ts";
+import { clamp, combine, quality, rewatchScore, together, vibeScore, weights } from "./core/score.ts";
+import {
+  type Crew,
+  crewOverlap,
+  Genome,
+  genreOverlap,
+  likeness,
+  type Parts,
+  saysSomething,
+  userTagStrength,
+} from "./core/similarity.ts";
+import type { Query, Scores, Seen, Vibe } from "./core/types.ts";
+import type { UserData } from "./db/user.ts";
+import { findVibe } from "./core/vibes.ts";
+
+export interface Pick extends Movie {
+  runtime: number | null;
+  rating: number;
+  votes: number;
+  scores: Scores;
+  people: { name: string; roles: string[] }[]; // of the ones asked for
+  genres: { name: string; confidence: number; sources: string[] }[];
+  shared: string[]; // tags in common with the reference movies
+  vibe: string[]; // wanted tags that apply strongly
+  seen?: Seen;
+  lessCertain: boolean; // judged from a few user tags, not the Tag Genome
+}
+
+interface Row extends Movie {
+  runtime: number | null;
+  rating: number;
+  votes: number;
+}
+
+interface Candidate extends Row {
+  scores: Scores;
+}
+
+// Engine answers requests from a catalogue. It keeps the Tag Genome and the
+// merged genres in memory and asks SQL for the rest.
+export class Engine {
+  readonly #genome: Genome;
+  readonly #genres = new Map<number, Map<string, number>>();
+
+  constructor(readonly catalogue: Catalogue, readonly user?: UserData) {
+    const db = catalogue.db;
+    const tags = db.prepare("SELECT name FROM tag WHERE genome_col IS NOT NULL ORDER BY genome_col").all() as {
+      name: string;
+    }[];
+    const movies = db.prepare("SELECT movie_id AS id, scores FROM genome").all() as unknown as {
+      id: number;
+      scores: Uint8Array;
+    }[];
+    this.#genome = new Genome(tags.map((t) => t.name), movies);
+    for (const r of db.prepare("SELECT movie_id, genre, confidence FROM movie_genre").iterate()) {
+      const id = r.movie_id as number;
+      let m = this.#genres.get(id);
+      if (!m) this.#genres.set(id, m = new Map());
+      m.set(r.genre as string, r.confidence as number);
+    }
+  }
+
+  // vibe resolves a word: one of our vibes, else any tag in the data.
+  vibe(word: string): Vibe | undefined {
+    const known = findVibe(word);
+    if (known) return known;
+    const tag = this.catalogue.db.prepare("SELECT name FROM tag WHERE name = ?").get(word.trim().toLowerCase());
+    return tag && { name: tag.name as string, tags: [{ name: tag.name as string, weight: 1 }] };
+  }
+
+  recommend(q: Query): Pick[] {
+    const skip = new Set([...q.similarTo, ...(this.user?.dismissed() ?? [])]);
+    const seen = this.user?.seen() ?? new Map<number, Seen>();
+    const wanted = (id: number) => !skip.has(id) && (q.mode === "any" || seen.has(id) === (q.mode === "rewatch"));
+    const rows = this.#genreFilter(this.#filter(q).filter((m) => wanted(m.id)), q.genres);
+    const similar = q.similarTo.map((id) => this.#similarTo(id));
+    const vibe = q.vibes.length > 0 ? this.#vibes(q.vibes) : undefined;
+
+    const scored: Candidate[] = rows.map((m) => ({
+      ...m,
+      scores: combine({
+        genre: q.genres.length > 0 ? together(q.genres.map((g) => this.#confidence(m.id, g))) : undefined,
+        vibe: vibe?.(m.id),
+        similar: similar.length > 0 ? together(similar.map((f) => f(m.id))) : undefined,
+        quality: quality(m.rating, m.votes),
+        rewatch: q.mode === "rewatch" ? rewatchScore(seen.get(m.id)!) : undefined,
+      }),
+    }));
+    scored.sort((a, b) => b.scores.total - a.scores.total || b.votes - a.votes);
+    const { pool, lambda } = weights.diversity;
+    return diversify(scored.slice(0, pool), q.count, lambda, (c) => c.scores.total, (a, b) => this.#alike(a.id, b.id))
+      .map((c) => ({ ...this.#explain(c, q), seen: seen.get(c.id) }));
+  }
+
+  #filter(q: Query): Row[] {
+    const where: string[] = [], args: number[] = [];
+    const add = (sql: string, v: number | undefined) => {
+      if (v === undefined) return;
+      where.push(sql);
+      args.push(v);
+    };
+    add("year >= ?", q.yearFrom);
+    add("year <= ?", q.yearTo);
+    add("runtime >= ?", q.minRuntime);
+    add("runtime <= ?", q.maxRuntime);
+    if (q.people.length > 0) {
+      where.push(`id IN (SELECT movie_id FROM credit WHERE person_id IN (${q.people.map(() => "?").join(", ")})
+        GROUP BY movie_id HAVING count(DISTINCT person_id) >= ?)`);
+      args.push(...q.people, q.everyone ? new Set(q.people).size : 1);
+    }
+    return this.catalogue.db.prepare(
+      `SELECT id, title, original_title AS originalTitle, year, runtime, rating, votes FROM movie
+       ${where.length > 0 ? "WHERE " + where.join(" AND ") : ""}`,
+    ).all(...args) as unknown as Row[];
+  }
+
+  #confidence(movie: number, genre: string): number {
+    return this.#genres.get(movie)?.get(genre) ?? 0;
+  }
+
+  // genreFilter wants every requested genre, and accepts more doubtful ones
+  // when too little is left.
+  #genreFilter(rows: Row[], genres: string[]): Row[] {
+    if (genres.length === 0) return rows;
+    const { strict, relaxed, enough } = weights.genreConfidence;
+    const above = (min: number) => rows.filter((m) => genres.every((g) => this.#confidence(m.id, g) >= min));
+    const sure = above(strict);
+    return sure.length >= enough ? sure : above(relaxed);
+  }
+
+  // userTags maps movie to how strongly people applied any of these tags.
+  #userTags(tags: string[]): Map<number, Map<string, number>> {
+    const out = new Map<number, Map<string, number>>();
+    const rows = this.catalogue.db.prepare(
+      `SELECT movie_id, name, users FROM user_tag JOIN tag ON tag.id = tag_id
+       WHERE tag_id IN (SELECT id FROM tag WHERE name IN (SELECT value FROM json_each(?)))`,
+    ).iterate(JSON.stringify(tags));
+    for (const r of rows) {
+      const id = r.movie_id as number;
+      let m = out.get(id);
+      if (!m) out.set(id, m = new Map());
+      m.set(r.name as string, userTagStrength(r.users as number));
+    }
+    return out;
+  }
+
+  // relevance looks tags up in the Tag Genome, and falls back on user tags at
+  // reduced trust.
+  #relevance(tags: string[]): (movie: number, tag: string) => number {
+    const user = this.#userTags(tags);
+    return (movie, tag) =>
+      this.#genome.relevance(movie, tag) ?? weights.userTagTrust * (user.get(movie)?.get(tag) ?? 0);
+  }
+
+  #vibes(vibes: Vibe[]): (movie: number) => number {
+    const relevance = this.#relevance(vibes.flatMap((v) => v.tags.map((t) => t.name)));
+    return (movie) => together(vibes.map((v) => vibeScore(v.tags, (tag) => relevance(movie, tag))));
+  }
+
+  #similarTo(ref: number): (movie: number) => number {
+    const genres = this.#genres.get(ref) ?? new Map();
+    const crew = this.#crew(ref);
+    const sharedCrew = this.#sharedCrew(ref);
+    const profile = this.#profile(ref);
+    const total = profile.reduce((sum, t) => sum + t.weight, 0);
+    const relevance = this.#relevance(profile.map((t) => t.name));
+    return (movie) => {
+      const parts: Parts = { genres: genreOverlap(genres, this.#genres.get(movie) ?? new Map()) };
+      const other = sharedCrew.get(movie);
+      parts.crew = other ? crewOverlap(crew, other) : 0;
+      const cosine = this.#genome.cosine(ref, movie);
+      // 0.8 is about as alike as two movies get short of being sequels
+      if (cosine !== undefined) parts.tags = clamp(cosine / 0.8);
+      else if (total > 0) {
+        parts.tags = profile.reduce((sum, t) => sum + t.weight * relevance(movie, t.name), 0) / total;
+      }
+      return likeness(parts);
+    };
+  }
+
+  // profile is what a movie is about, as its most telling tags.
+  #profile(movie: number): { name: string; weight: number }[] {
+    const top = this.#genome.top(movie, 12);
+    if (top.length > 0) return top;
+    const rows = this.catalogue.db.prepare(
+      `SELECT name, users, movies FROM user_tag JOIN tag ON tag.id = tag_id WHERE movie_id = ?`,
+    ).all(movie) as { name: string; users: number; movies: number }[];
+    return rows.filter((r) => saysSomething(r.name))
+      .map((r) => ({ name: r.name, weight: userTagStrength(r.users) / Math.log(2 + r.movies) }))
+      .sort((a, b) => b.weight - a.weight).slice(0, 12);
+  }
+
+  #crew(movie: number): Crew {
+    const crew: Crew = { director: new Set(), writer: new Set(), actor: new Set() };
+    const rows = this.catalogue.db.prepare(
+      "SELECT person_id, role FROM credit WHERE movie_id = ? AND role <> 'self'",
+    ).all(movie) as { person_id: number; role: keyof Crew }[];
+    for (const r of rows) crew[r.role].add(r.person_id);
+    return crew;
+  }
+
+  // sharedCrew finds the movies that have anyone in the same role as here.
+  #sharedCrew(ref: number): Map<number, Crew> {
+    const out = new Map<number, Crew>();
+    const rows = this.catalogue.db.prepare(
+      `SELECT b.movie_id, b.person_id, b.role FROM credit a
+       JOIN credit b ON b.person_id = a.person_id AND b.role = a.role AND b.movie_id <> a.movie_id
+       WHERE a.movie_id = ? AND a.role <> 'self'`,
+    ).all(ref) as { movie_id: number; person_id: number; role: keyof Crew }[];
+    for (const r of rows) {
+      let crew = out.get(r.movie_id);
+      if (!crew) out.set(r.movie_id, crew = { director: new Set(), writer: new Set(), actor: new Set() });
+      crew[r.role].add(r.person_id);
+    }
+    return out;
+  }
+
+  #alike(a: number, b: number): number {
+    const cosine = this.#genome.cosine(a, b);
+    if (cosine !== undefined) return clamp(cosine);
+    return genreOverlap(this.#genres.get(a) ?? new Map(), this.#genres.get(b) ?? new Map()) * 0.5;
+  }
+
+  #explain(c: Candidate, q: Query): Pick {
+    const db = this.catalogue.db;
+    const people = q.people.flatMap((id) => {
+      const rows = db.prepare(
+        "SELECT name, role FROM credit JOIN person ON person.id = person_id WHERE movie_id = ? AND person_id = ?",
+      ).all(c.id, id) as { name: string; role: string }[];
+      return rows.length > 0 ? [{ name: rows[0].name, roles: rows.map((r) => r.role) }] : [];
+    });
+    const sources = db.prepare("SELECT source, genre FROM genre_source WHERE movie_id = ?").all(c.id) as {
+      source: string;
+      genre: string;
+    }[];
+    const genres = [...(this.#genres.get(c.id) ?? [])].sort((a, b) => b[1] - a[1]).map(([name, confidence]) => ({
+      name,
+      confidence,
+      sources: sources.filter((s) => s.genre === name).map((s) => s.source),
+    }));
+
+    const shared = q.similarTo.flatMap((ref) => {
+      const tags = this.#genome.shared(ref, c.id, 6);
+      if (tags.length > 0) return tags;
+      const profile = this.#profile(ref).map((t) => t.name);
+      const relevance = this.#relevance(profile);
+      return profile.filter((t) => relevance(c.id, t) > 0.25);
+    });
+    const wanted = q.vibes.flatMap((v) => v.tags.filter((t) => t.weight > 0).map((t) => t.name));
+    const relevance = this.#relevance(wanted);
+    const vibe = wanted.map((t) => ({ t, r: relevance(c.id, t) })).filter((x) => x.r > 0.25)
+      .sort((a, b) => b.r - a.r).map((x) => x.t);
+    return {
+      ...c,
+      people,
+      genres,
+      shared: [...new Set(shared)].slice(0, 6),
+      vibe: [...new Set(vibe)].slice(0, 6),
+      lessCertain: (q.vibes.length > 0 || q.similarTo.length > 0) && !this.#genome.has(c.id),
+    };
+  }
+}

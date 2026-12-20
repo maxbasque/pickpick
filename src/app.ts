@@ -1,15 +1,76 @@
 import { join } from "@std/path";
-import { Catalogue } from "./db/catalogue.ts";
-import { demoMovies } from "./db/demo.ts";
-import { cacheDir } from "./paths.ts";
+import { Catalogue, NoCatalogue } from "./db/catalogue.ts";
+import { UserData } from "./db/user.ts";
+import { Engine } from "./engine.ts";
+import { log } from "./log.ts";
+import { cacheDir, dataDir } from "./paths.ts";
 
 // Quark's uses 7373; this sits beside it.
 export const PREFERRED_PORT = 7474;
 
-// openCatalogue opens the database the app serves from: a demo one until the
-// ingest exists.
-export function openCatalogue(): Catalogue {
-  const c = new Catalogue(join(cacheDir(), "demo.db"));
-  c.create(demoMovies);
-  return c;
+export const cataloguePath = () => join(dataDir(), "movies.db");
+export const userPath = () => join(dataDir(), "user.db");
+export const rawDir = () => join(cacheDir(), "raw");
+
+export interface IngestStatus {
+  running: boolean;
+  stage: string;
+  error: string;
 }
+
+// App is what the server works with: the user's data, the engine once there
+// is a catalogue, and the job that builds one.
+export class App {
+  readonly user: UserData;
+  readonly ingest: IngestStatus = { running: false, stage: "", error: "" };
+  #engine: Engine | undefined;
+
+  constructor(readonly paths: { catalogue: string; user: string; raw: string }) {
+    this.user = new UserData(paths.user);
+  }
+
+  // engine is undefined until there is a catalogue this version can read.
+  get engine(): Engine | undefined {
+    if (this.#engine) return this.#engine;
+    try {
+      this.#engine = new Engine(new Catalogue(this.paths.catalogue), this.user);
+    } catch (err) {
+      if (!(err instanceof NoCatalogue)) throw err;
+    }
+    return this.#engine;
+  }
+
+  // startIngest rebuilds the catalogue in the background. The current one
+  // stays in use until the new one is complete.
+  startIngest(minVotes = 1000) {
+    if (this.ingest.running) return;
+    Object.assign(this.ingest, { running: true, stage: "Starting", error: "" });
+    const worker = new Worker(new URL("./ingest/worker.ts", import.meta.url), { type: "module" });
+    const end = (error = "") => {
+      worker.terminate();
+      Object.assign(this.ingest, { running: false, stage: "", error });
+      if (error) log.error("ingest failed", { error });
+    };
+    worker.onmessage = ({ data }) => {
+      if (data.stage) this.ingest.stage = data.stage;
+      if (data.error) end(data.error);
+      if (data.done) {
+        this.#engine?.catalogue.close();
+        this.#engine = undefined;
+        end();
+      }
+    };
+    worker.onerror = (e) => {
+      e.preventDefault();
+      end(e.message);
+    };
+    worker.postMessage({ rawDir: this.paths.raw, dbPath: this.paths.catalogue, minVotes });
+  }
+
+  close() {
+    this.#engine?.catalogue.close();
+    this.user.close();
+  }
+}
+
+export const openApp = () => new App({ catalogue: cataloguePath(), user: userPath(), raw: rawDir() });

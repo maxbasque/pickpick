@@ -1,0 +1,63 @@
+import { assert, assertEquals } from "@std/assert";
+import type { Query } from "./core/types.ts";
+import { Catalogue } from "./db/catalogue.ts";
+import { UserData } from "./db/user.ts";
+import { Engine } from "./engine.ts";
+import { fixture } from "./testutil.ts";
+
+const path = Deno.makeTempDirSync() + "/movies.db";
+fixture(path);
+const HEAT = 113277;
+
+function ask(q: Partial<Query>, user?: UserData) {
+  const engine = new Engine(new Catalogue(path), user);
+  return engine.recommend({
+    people: [],
+    everyone: false,
+    genres: [],
+    similarTo: [],
+    vibes: [],
+    mode: "any",
+    count: 3,
+    ...q,
+  });
+}
+const titles = (q: Partial<Query>, user?: UserData) => ask(q, user).map((p) => p.title);
+
+Deno.test("similar movies lead, without the movie itself", () => {
+  const picks = ask({ similarTo: [HEAT] });
+  assertEquals(picks[0].title, "Collateral");
+  assert(picks[0].shared.includes("neo-noir"));
+  assert(!picks.some((p) => p.shared.includes("imdb top 250")), "acclaim isn't a likeness");
+  assert(!picks.some((p) => p.id === HEAT));
+});
+
+Deno.test("a vibe changes the order", () => {
+  const vibe = { name: "melancholic", tags: [{ name: "melancholic", weight: 1 }] };
+  assertEquals(titles({ similarTo: [HEAT], vibes: [vibe] })[0], "Le Samouraï");
+});
+
+Deno.test("people, years and genres filter", () => {
+  assertEquals(titles({ people: [520] }).sort(), ["Collateral", "Heat"]);
+  assertEquals(titles({ people: [520, 631], everyone: true }), []);
+  assertEquals(titles({ yearFrom: 2010 }), ["Oppenheimer"]);
+  assertEquals(titles({ genres: ["Horror"] }), ["Alien"]);
+});
+
+Deno.test("user tags stand in when the genome is missing, and say so", () => {
+  const vibe = { name: "atomic bomb", tags: [{ name: "atomic bomb", weight: 1 }] };
+  const [first] = ask({ vibes: [vibe] });
+  assertEquals(first.title, "Oppenheimer");
+  assert(first.lessCertain);
+});
+
+Deno.test("seen, rewatch and dismissed", () => {
+  const user = new UserData(":memory:");
+  user.markSeen(HEAT, true);
+  user.markSeen(78748, false);
+  user.dismiss(68646);
+  assert(!titles({ mode: "new", count: 20 }, user).includes("Heat"));
+  assertEquals(titles({ mode: "rewatch", count: 20 }, user), ["Heat", "Alien"]);
+  assert(!titles({ count: 20 }, user).includes("The Godfather"));
+  user.close();
+});

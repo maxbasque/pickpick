@@ -1,0 +1,137 @@
+import { assertEquals, assertRejects } from "@std/assert";
+import { Catalogue } from "../db/catalogue.ts";
+import { directory, downloadMembers, endOfDirectory } from "./download.ts";
+import { eachCsvRow, splitCsv } from "./lines.ts";
+import { build, type Files } from "./run.ts";
+
+const dir = Deno.makeTempDirSync();
+
+async function pack(name: string, text: string, format: "gzip" | "deflate-raw"): Promise<string> {
+  const path = `${dir}/${name}`;
+  await Deno.writeFile(path, new Blob([text]).stream().pipeThrough(new CompressionStream(format)));
+  return path;
+}
+const tsv = (name: string, rows: string[][]) => pack(name, rows.map((r) => r.join("\t") + "\n").join(""), "gzip");
+const csv = (name: string, rows: string[]) => pack(name, rows.map((r) => r + "\r\n").join(""), "deflate-raw");
+
+Deno.test("CSV fields can be quoted", () => {
+  assertEquals(splitCsv('1,"Good, the Bad, The ""x""",Western'), ["1", 'Good, the Bad, The "x"', "Western"]);
+});
+
+Deno.test("the sources become a catalogue", async () => {
+  const N = "\\N";
+  const files: Files = {
+    ratings: await tsv("ratings", [
+      ["tconst", "averageRating", "numVotes"],
+      ["tt0113277", "8.3", "770000"],
+      ["tt0000002", "9.9", "10"],
+      ["tt0000003", "8.0", "50000"],
+    ]),
+    basics: await tsv("basics", [
+      [
+        "tconst",
+        "titleType",
+        "primaryTitle",
+        "originalTitle",
+        "isAdult",
+        "startYear",
+        "endYear",
+        "runtimeMinutes",
+        "genres",
+      ],
+      ["tt0113277", "movie", "Heat", "Heat", "0", "1995", N, "170", "Action,Crime,Drama"],
+      ["tt0000002", "movie", "Unseen", "Unseen", "0", "2001", N, N, N],
+      ["tt0000003", "tvSeries", "A Show", "A Show", "0", "2001", N, "50", "Drama"],
+    ]),
+    crew: await tsv("crew", [["tconst", "directors", "writers"], ["tt0113277", "nm0000520", "nm0000520,nm0000999"]]),
+    principals: await tsv("principals", [
+      ["tconst", "ordering", "nconst", "category", "job", "characters"],
+      ["tt0113277", "1", "nm0000199", "actor", N, "[]"],
+      ["tt0113277", "2", "nm0000300", "composer", N, N],
+      ["tt0000003", "1", "nm0000300", "actor", N, N],
+    ]),
+    names: await tsv("names", [
+      ["nconst", "primaryName", "birthYear", "deathYear", "primaryProfession", "knownForTitles"],
+      ["nm0000199", "Al Pacino", N, N, "actor", N],
+      ["nm0000300", "Someone Else", N, N, "composer", N],
+      ["nm0000520", "Michael Mann", N, N, "director", N],
+    ]),
+    mlMovies: await csv("movies", ["movieId,title,genres", '6,"Heat, The (1995)",Action|Crime|Thriller']),
+    mlLinks: await csv("links", ["movieId,imdbId,tmdbId", "6,0113277,949", "7,0000002,"]),
+    mlTags: await csv("tags", ["userId,movieId,tag,timestamp", "1,6,Heist,0", "2,6,heist ,0", "2,6,my dvds,0"]),
+    genomeTags: await csv("genome-tags", ["tagId,tag", "1,heist", "2,space"]),
+    genomeScores: await csv("genome-scores", ["movieId,tagId,relevance", "6,1,1.0", "6,2,0.1", "7,1,0.5"]),
+  };
+  const path = `${dir}/movies.db`;
+  await build(files, path, 1000);
+
+  const c = new Catalogue(path);
+  // deno-lint-ignore no-explicit-any
+  const all = (sql: string) => c.db.prepare(sql).all().map((r) => Object.values(r)) as any;
+  assertEquals(all("SELECT id, title, year, runtime, ml_id, tmdb_id FROM movie"), [[
+    113277,
+    "Heat",
+    1995,
+    170,
+    6,
+    949,
+  ]]);
+  assertEquals(all("SELECT role, name FROM credit JOIN person ON id = person_id ORDER BY role"), [
+    ["actor", "Al Pacino"],
+    ["director", "Michael Mann"],
+    ["writer", "Michael Mann"], // nm0000999 has no name, so no credit
+  ]);
+  assertEquals(all("SELECT genre FROM genre_source WHERE source = 'movielens' ORDER BY genre"), [
+    ["Action"],
+    ["Crime"],
+    ["Thriller"],
+  ]);
+  assertEquals(all("SELECT name, users FROM user_tag JOIN tag ON id = tag_id"), [["heist", 2]]);
+  assertEquals([...all("SELECT scores FROM genome")[0][0]], [255, 26]);
+  c.close();
+});
+
+Deno.test("a failed build leaves the current catalogue alone", async () => {
+  const path = `${dir}/keep.db`;
+  Deno.writeTextFileSync(path, "current");
+  await assertRejects(() => build({ ratings: `${dir}/nope` } as Files, path, 0));
+  assertEquals(Deno.readTextFileSync(path), "current");
+  assertEquals([...Deno.readDirSync(dir)].filter((f) => f.name.endsWith(".new")), []);
+});
+
+Deno.test("single files come out of a remote zip", async () => {
+  const text = "a,b\n1,2\n";
+  const deflated = new Uint8Array(
+    await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer(),
+  );
+  const name = new TextEncoder().encode("x/data.csv");
+  const local = new Uint8Array(30 + 4), central = new Uint8Array(46), end = new Uint8Array(22);
+  const at = (b: Uint8Array) => new DataView(b.buffer);
+  at(local).setUint16(26, name.length, true);
+  at(local).setUint16(28, 4, true); // an extra field only the local header has
+  at(central).setUint32(0, 0x02014b50, true);
+  at(central).setUint16(10, 8, true);
+  at(central).setUint32(20, deflated.length, true);
+  at(central).setUint16(28, name.length, true);
+  const body = new Uint8Array(await new Blob([local.slice(0, 30), name, local.slice(30), deflated]).arrayBuffer());
+  at(end).setUint32(0, 0x06054b50, true);
+  at(end).setUint32(12, 46 + name.length, true);
+  at(end).setUint32(16, body.length, true);
+  const zip = new Uint8Array(await new Blob([body, central, name, end]).arrayBuffer());
+  assertEquals(endOfDirectory(zip).offset, body.length);
+  assertEquals([...directory(zip.slice(body.length)).keys()], ["x/data.csv"]);
+
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, (req) => {
+    const m = /bytes=(\d+)-(\d+)/.exec(req.headers.get("range") ?? "");
+    const headers = { etag: '"1"', "content-length": String(zip.length) };
+    if (!m) return new Response(req.method === "HEAD" ? null : zip, { headers });
+    return new Response(zip.slice(+m[1], +m[2] + 1), { status: 206 });
+  });
+  const url = `http://127.0.0.1:${server.addr.port}/a.zip`;
+  const [path] = await downloadMembers(url, dir, { "x/data.csv": "data.deflate" });
+  const rows: string[][] = [];
+  await eachCsvRow(path, (f) => rows.push(f));
+  assertEquals(rows, [["1", "2"]]);
+  await assertRejects(() => downloadMembers(url, dir, { "nope": "nope" }), Error, "no nope inside");
+  await server.shutdown();
+});

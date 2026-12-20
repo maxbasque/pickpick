@@ -1,73 +1,125 @@
 import { DatabaseSync } from "node:sqlite";
-import { dirname } from "@std/path";
+
+// SCHEMA_VERSION goes up whenever schema.sql changes; an older file has to be
+// rebuilt by the ingest.
+export const SCHEMA_VERSION = 1;
 
 export interface Movie {
-  tconst: string;
+  id: number;
   title: string;
   originalTitle: string;
   year: number | null;
 }
 
-// Catalogue is the movie database.
+export interface Person {
+  id: number;
+  name: string;
+}
+
+// imdbId turns our numeric movie id back into IMDb's.
+export function imdbId(id: number): string {
+  return "tt" + String(id).padStart(7, "0");
+}
+
+export class NoCatalogue extends Error {}
+
+// Catalogue reads the movie database.
 export class Catalogue {
-  #db: DatabaseSync;
+  readonly db: DatabaseSync;
 
   constructor(path: string) {
-    if (path !== ":memory:") Deno.mkdirSync(dirname(path), { recursive: true });
-    this.#db = new DatabaseSync(path);
-    this.#db.exec("PRAGMA busy_timeout = 5000");
-  }
-
-  // create builds the schema and fills it, unless that was already done. It is
-  // one transaction, so a crash or a second window never sees half a database.
-  create(movies: Movie[]) {
-    this.#db.exec("BEGIN IMMEDIATE");
     try {
-      const exists = this.#db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'movie'").get();
-      if (!exists) {
-        this.#db.exec(Deno.readTextFileSync(new URL("./schema.sql", import.meta.url)));
-        const insert = this.#db.prepare("INSERT INTO movie (tconst, title, original_title, year) VALUES (?, ?, ?, ?)");
-        for (const m of movies) insert.run(m.tconst, m.title, m.originalTitle, m.year);
-        this.#db.exec("INSERT INTO movie_fts (movie_fts) VALUES ('rebuild')");
-      }
-      this.#db.exec("COMMIT");
+      Deno.statSync(path);
     } catch (err) {
-      this.#db.exec("ROLLBACK");
+      if (err instanceof Deno.errors.NotFound) throw new NoCatalogue("There is no movie catalogue yet.");
       throw err;
     }
+    this.db = new DatabaseSync(path, { readOnly: true });
+    const { user_version: v } = this.db.prepare("PRAGMA user_version").get() as { user_version: number };
+    if (v !== SCHEMA_VERSION) {
+      this.db.close();
+      throw new NoCatalogue("The movie catalogue was built by another version of PickPick.");
+    }
   }
 
-  // search finds movies whose title contains every word of q.
+  // search finds movies whose title contains every word of q: exact titles
+  // first, then titles with a word starting with q, the best known leading.
   search(q: string, limit = 20): Movie[] {
+    return this.#match("movie", ["title", "original_title"], "votes", q, limit).map((r) => ({
+      id: r.id,
+      title: r.title,
+      originalTitle: r.original_title,
+      year: r.year,
+    }));
+  }
+
+  searchPeople(q: string, limit = 20): Person[] {
+    return this.#match("person", ["name"], "weight", q, limit).map(({ id, name }) => ({ id, name }));
+  }
+
+  // deno-lint-ignore no-explicit-any
+  #match(table: string, columns: string[], weight: string, q: string, limit: number): any[] {
     const words = q.split(/\s+/).filter((w) => w !== "");
     if (words.length === 0) return [];
-    const cols = "m.tconst, m.title, m.original_title AS originalTitle, m.year";
     // a trigram index can't look up anything under three characters
     const long = words.filter((w) => [...w].length >= 3);
-    const short = words.filter((w) => [...w].length < 3);
-    const where = short.map(() => `(m.title LIKE ? ESCAPE '\\' OR m.original_title LIKE ? ESCAPE '\\')`);
+    const like = (w: string) => w.replace(/[\\%_]/g, "\\$&");
+    const where: string[] = [];
     const args: (string | number)[] = [];
-    let from = "movie m";
-    let order = "length(m.title), m.title";
+    let from = `${table} t`;
     if (long.length > 0) {
-      from = "movie_fts JOIN movie m ON m.id = movie_fts.rowid";
-      where.unshift("movie_fts MATCH ?");
+      from = `${table}_fts JOIN ${table} t ON t.id = ${table}_fts.rowid`;
+      where.push(`${table}_fts MATCH ?`);
       args.push(long.map((w) => `"${w.replaceAll('"', '""')}"`).join(" AND "));
-      order = "rank, " + order;
     }
-    for (const w of short) {
-      const like = `%${w.replace(/[\\%_]/g, "\\$&")}%`;
-      args.push(like, like);
+    for (const w of words.filter((w) => !long.includes(w))) {
+      where.push("(" + columns.map((c) => `t.${c} LIKE ? ESCAPE '\\'`).join(" OR ") + ")");
+      for (const _ of columns) args.push(`%${like(w)}%`);
     }
-    const sql = `SELECT ${cols} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`;
-    return this.#db.prepare(sql).all(...args, limit) as unknown as Movie[];
+    const whole = like(words.join(" "));
+    const first = `t.${columns[0]}`;
+    const sql = `SELECT t.* FROM ${from} WHERE ${where.join(" AND ")}
+      ORDER BY ${first} LIKE ? ESCAPE '\\' DESC,
+        (${first} LIKE ? ESCAPE '\\' OR ${first} LIKE ? ESCAPE '\\') DESC, t.${weight} DESC LIMIT ?`;
+    return this.db.prepare(sql).all(...args, whole, whole + "%", "% " + whole + "%", limit);
+  }
+
+  // searchTags finds tags containing q, the most used first.
+  searchTags(q: string, limit: number): string[] {
+    const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+    return this.db.prepare(
+      "SELECT name FROM tag WHERE name LIKE ? ESCAPE '\\' ORDER BY genome_col IS NULL, movies DESC LIMIT ?",
+    ).all(like, limit).map((r) => r.name as string);
+  }
+
+  movie(id: number): Movie | undefined {
+    return this.db.prepare(
+      "SELECT id, title, original_title AS originalTitle, year FROM movie WHERE id = ?",
+    ).get(id) as unknown as Movie | undefined;
+  }
+  person(id: number): Person | undefined {
+    return this.db.prepare("SELECT id, name FROM person WHERE id = ?").get(id) as unknown as Person | undefined;
+  }
+
+  // popular lists the best-known movies, page by page.
+  popular(limit: number, offset: number): Movie[] {
+    return this.db.prepare(
+      "SELECT id, title, original_title AS originalTitle, year FROM movie ORDER BY votes DESC LIMIT ? OFFSET ?",
+    ).all(limit, offset) as unknown as Movie[];
+  }
+
+  sourceDates(): { source: string; at: string }[] {
+    return this.db.prepare("SELECT source, fetched_at AS at FROM source_date ORDER BY source").all() as unknown as {
+      source: string;
+      at: string;
+    }[];
   }
 
   count(): number {
-    return (this.#db.prepare("SELECT count(*) AS n FROM movie").get() as { n: number }).n;
+    return (this.db.prepare("SELECT count(*) AS n FROM movie").get() as { n: number }).n;
   }
 
   close() {
-    this.#db.close();
+    this.db.close();
   }
 }

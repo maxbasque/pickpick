@@ -1,49 +1,112 @@
 import { extname, fromFileUrl, join, relative } from "@std/path";
-import type { Catalogue } from "../db/catalogue.ts";
+import type { App } from "../app.ts";
 import { log } from "../log.ts";
-import { home, results } from "./templates.ts";
+import { asksSomething, readRequest, suggest } from "./query.ts";
+import { findPage, ingestPanel, panel, seenList, seenPage, type SeenView, settingsPage } from "./templates.ts";
 
 type Handler = (req: Request) => Response | Promise<Response>;
+
+const SEEN_PAGE = 60;
 
 // routes is the whole app. It has no login: it is only safe because nothing
 // but this user's machine can reach it, so state-changing requests from other
 // sites are refused, as are Host names other than localhost or an IP literal
 // (DNS rebinding).
-export function routes(catalogue: Catalogue): Handler {
+export function routes(app: App): Handler {
   const files = loadStatic();
 
-  const handle: Handler = async (req) => {
-    const { pathname, searchParams } = new URL(req.url);
-    if (req.method === "POST" && pathname === "/open") {
+  const get = (pathname: string, params: URLSearchParams): Response => {
+    if (pathname.startsWith("/static/")) {
+      const file = files.get(pathname.slice("/static/".length));
+      if (!file) return httpError("not found", 404);
+      return new Response(file.body, { headers: { "Content-Type": file.type, "Cache-Control": "no-cache" } });
+    }
+    const engine = app.engine;
+    if (pathname === "/settings") {
+      return page(settingsPage({
+        ingest: app.ingest,
+        movies: engine?.catalogue.count() ?? null,
+        dates: engine?.catalogue.sourceDates() ?? [],
+        dismissed: app.user.dismissed().length,
+      }));
+    }
+    if (pathname === "/ingest") return page(ingestPanel(app.ingest, !engine).value);
+    // everything else needs a catalogue
+    if (!engine) return new Response(null, { status: 303, headers: { Location: "/settings" } });
+
+    if (pathname === "/" || pathname === "/panel") {
+      const r = readRequest(params, engine);
+      const picks = asksSomething(r) ? engine.recommend(r.query) : [];
+      return page(pathname === "/" ? findPage(r, picks, examples) : panel(r, picks, examples).value);
+    }
+    if (pathname === "/suggest") {
+      return Response.json(suggest((params.get("q") ?? "").slice(0, 100), engine), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (pathname === "/seen" || pathname === "/seen/list") {
+      const q = (params.get("q") ?? "").trim().slice(0, 100);
+      const n = /^\d{1,4}$/.test(params.get("page") ?? "") ? Number(params.get("page")) : 0;
+      const movies = q ? engine.catalogue.search(q, SEEN_PAGE) : engine.catalogue.popular(SEEN_PAGE, n * SEEN_PAGE);
+      const next = !q && movies.length === SEEN_PAGE ? n + 1 : null;
+      const view: SeenView = { q, movies, seen: app.user.seen(), next };
+      return page(pathname === "/seen" ? seenPage(view) : seenList(view).value);
+    }
+    return httpError("not found", 404);
+  };
+
+  const post = async (pathname: string, req: Request): Promise<Response> => {
+    const done = () => new Response(null, { status: 204 });
+    if (pathname === "/open") {
       const target = String((await req.formData()).get("url") ?? "");
       if (!/^https?:\/\//i.test(target)) return httpError("only http(s) links can be opened", 400);
       openInBrowser(target);
-      return new Response(null, { status: 204 });
+      return done();
     }
-    if (pathname === "/open") return httpError("method not allowed", 405);
-    if (req.method !== "GET" && req.method !== "HEAD") return httpError("method not allowed", 405);
-
-    // a title is never this long; the cap keeps a stray paste cheap
-    const q = (searchParams.get("q") ?? "").trim().slice(0, 200);
-    if (pathname === "/") return page(home(q, catalogue.search(q), catalogue.count()));
-    if (pathname === "/results") return page(results(q, catalogue.search(q)).value);
-
-    const file = pathname.startsWith("/static/") ? files.get(pathname.slice("/static/".length)) : undefined;
-    if (!file) return httpError("not found", 404);
-    return new Response(file.body, { headers: { "Content-Type": file.type, "Cache-Control": "no-cache" } });
+    if (pathname === "/ingest") {
+      app.startIngest();
+      return done();
+    }
+    if (pathname === "/restore") {
+      app.user.restoreDismissed();
+      return done();
+    }
+    // /movie/<id>/seen, liked, unseen or dismiss
+    const m = /^\/movie\/(\d{1,10})\/(seen|liked|unseen|dismiss)$/.exec(pathname);
+    if (!m) return httpError("not found", 404);
+    const id = Number(m[1]);
+    if (!app.engine?.catalogue.movie(id)) return httpError("no such movie", 404);
+    if (m[2] === "dismiss") app.user.dismiss(id);
+    else if (m[2] === "unseen") app.user.unmarkSeen(id);
+    else app.user.markSeen(id, m[2] === "liked");
+    return done();
   };
-  return checkHost(crossOriginProtection(handle));
+
+  return checkHost(crossOriginProtection((req) => {
+    const { pathname, searchParams } = new URL(req.url);
+    if (req.method === "POST") return post(pathname, req);
+    if (req.method !== "GET" && req.method !== "HEAD") return httpError("method not allowed", 405);
+    return get(pathname, searchParams);
+  }));
 }
+
+const examples = [
+  { href: "/?like=113277&vibe=melancholic", text: "Like Heat, but melancholic" },
+  { href: "/?genre=Comedy&vibe=cozy&max=110", text: "A cozy comedy under 110 minutes" },
+  { href: "/?vibe=neon+noir&from=2010", text: "Neon noir since 2010" },
+  { href: "/?genre=Horror&vibe=slow+burn", text: "Slow burn horror" },
+  { href: "/?with=199&with=134&all=1", text: "Al Pacino and Robert De Niro together" },
+];
 
 // serve runs the app on 127.0.0.1 until signal is aborted. If the preferred
 // port is busy and fallback is set, any free port is used.
 export async function serve(
-  catalogue: Catalogue,
+  app: App,
   signal: AbortSignal,
   port: number,
   opts: { fallback?: boolean; onListen?: (port: number) => void } = {},
 ) {
-  const handler = routes(catalogue);
+  const handler = routes(app);
   const listen = (port: number) =>
     Deno.serve({
       hostname: "127.0.0.1",

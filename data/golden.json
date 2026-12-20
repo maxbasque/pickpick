@@ -1,0 +1,56 @@
+[
+  {
+    "ask": ["--like", "Heat (1995)"],
+    "want": ["Collateral", "The Town", "Drive", "The Departed"],
+    "never": ["Amélie"]
+  },
+  { "ask": ["--like", "Heat (1995)", "--vibe", "melancholic"], "want": ["Le Samouraï", "The Killer", "Taxi Driver"] },
+  { "ask": ["--like", "Alien (1979)"], "want": ["Aliens", "The Thing"], "never": ["Finding Nemo"] },
+  { "ask": ["--like", "Inception"], "want": ["The Prestige", "Memento", "The Matrix"] },
+  {
+    "ask": ["--like", "Amélie"],
+    "want": ["Moonrise Kingdom", "Midnight in Paris", "Eternal Sunshine of the Spotless Mind"]
+  },
+  { "ask": ["--like", "Spirited Away"], "want": ["Howl's Moving Castle", "Princess Mononoke"] },
+  { "ask": ["--like", "Parasite (2019)"], "want": ["Memories of Murder", "Shoplifters", "Oldboy", "Joker"] },
+  {
+    "ask": ["--like", "Blade Runner"],
+    "want": ["Blade Runner 2049", "Ghost in the Shell", "Akira", "Gattaca", "The Terminator"]
+  },
+  { "ask": ["--vibe", "neon noir", "--from", "2010"], "want": ["Drive", "Nightcrawler"] },
+  {
+    "ask": ["--vibe", "slow burn", "--genre", "horror"],
+    "want": ["Let the Right One In", "The Witch", "Cure"],
+    "never": ["Scream"]
+  },
+  {
+    "ask": ["--vibe", "cozy", "--genre", "comedy"],
+    "want": [
+      "Toy Story",
+      "Inside Out",
+      "Paddington 2",
+      "Little Miss Sunshine",
+      "Finding Nemo",
+      "While You Were Sleeping"
+    ],
+    "never": ["Pulp Fiction"]
+  },
+  {
+    "ask": ["--vibe", "cerebral", "--genre", "science fiction", "--from", "2012"],
+    "want": ["Arrival", "Ex Machina", "Her"]
+  },
+  { "ask": ["--vibe", "heist", "--vibe", "funny"], "want": ["A Fish Called Wanda", "Snatch"] },
+  {
+    "ask": ["--genre", "film noir", "--vibe", "witty"],
+    "want": ["Double Indemnity", "The Big Sleep", "The Maltese Falcon"]
+  },
+  {
+    "ask": ["--with", "al pacino", "--with", "robert de niro", "--all"],
+    "want": ["Heat", "The Irishman"],
+    "never": ["Scarface"]
+  },
+  {
+    "ask": ["--genre", "crime"],
+    "want": ["The Godfather Part II", "The Dark Knight", "Pulp Fiction", "The Silence of the Lambs"]
+  }
+]

@@ -3,13 +3,17 @@
 //
 //   pickpick                      open the window
 //   pickpick serve [--port N]     just the server, for development and CI
+//   pickpick rec --like "Heat"    recommendations in the terminal
+//   pickpick ingest               download the sources and build the catalogue
 
 import { parseArgs } from "@std/cli/parse-args";
-import { openCatalogue, PREFERRED_PORT } from "../src/app.ts";
+import { cataloguePath, openApp, PREFERRED_PORT, rawDir } from "../src/app.ts";
 
 const usage = `usage:
   pickpick                    open the app window
-  pickpick serve [--port N]   run only the server (default port ${PREFERRED_PORT})`;
+  pickpick serve [--port N]   run only the server (default port ${PREFERRED_PORT})
+  pickpick rec [options]          recommendations in the terminal (rec --help)
+  pickpick ingest [--min-votes N] download the sources and build the movie catalogue (default 1000 votes)`;
 
 async function runServer(argv: string[]) {
   const { serve } = await import("../src/web/server.ts");
@@ -18,12 +22,32 @@ async function runServer(argv: string[]) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port: not a port: ${args.port}`);
   const ctl = new AbortController();
   for (const sig of ["SIGINT", "SIGTERM"] as const) Deno.addSignalListener(sig, () => ctl.abort());
-  const catalogue = openCatalogue();
+  const app = openApp();
   try {
-    await serve(catalogue, ctl.signal, port);
+    await serve(app, ctl.signal, port);
   } finally {
-    catalogue.close();
+    app.close();
   }
+}
+
+async function runIngest(argv: string[]) {
+  const { ingest } = await import("../src/ingest/run.ts");
+  const args = parseArgs(argv, { string: ["min-votes"], default: { "min-votes": "1000" } });
+  const minVotes = Number(args["min-votes"]);
+  if (!Number.isInteger(minVotes) || minVotes < 0) throw new Error("--min-votes: want a whole number");
+  await ingest({ rawDir: rawDir(), dbPath: cataloguePath(), minVotes });
+}
+
+async function runRec(argv: string[]) {
+  const { describe, parseQuery, recUsage } = await import("../src/rec.ts");
+  if (argv.length === 0 || argv.includes("--help")) return console.log(recUsage);
+  const { Catalogue } = await import("../src/db/catalogue.ts");
+  const { Engine } = await import("../src/engine.ts");
+  const engine = new Engine(new Catalogue(cataloguePath()));
+  const { query, readAs } = parseQuery(argv, engine);
+  if (readAs.length > 0) console.log(readAs.join(" + ") + "\n");
+  const picks = engine.recommend(query);
+  console.log(picks.length > 0 ? picks.map(describe).join("\n\n") : "Nothing matches all of that.");
 }
 
 // report shows a startup failure. An app opened from Finder has no terminal,
@@ -50,6 +74,10 @@ if (import.meta.main) {
       });
     } else if (cmd === "serve") {
       await runServer(rest);
+    } else if (cmd === "rec") {
+      await runRec(rest);
+    } else if (cmd === "ingest") {
+      await runIngest(rest);
     } else {
       console.error(usage);
       Deno.exit(cmd === "help" || cmd === "--help" ? 0 : 2);

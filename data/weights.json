@@ -1,0 +1,7 @@
+{
+  "total": { "genre": 0.25, "vibe": 0.35, "similar": 0.35, "quality": 0.1, "rewatch": 0.2 },
+  "similar": { "tags": 0.55, "genres": 0.2, "keywords": 0.15, "crew": 0.1 },
+  "diversity": { "pool": 50, "lambda": 0.85 },
+  "genreConfidence": { "strict": 0.5, "relaxed": 0.3, "enough": 20 },
+  "userTagTrust": 0.6
+}

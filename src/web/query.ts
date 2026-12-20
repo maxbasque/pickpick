@@ -1,0 +1,117 @@
+import { genres as allGenres } from "../core/genres.ts";
+import type { Mode, Query } from "../core/types.ts";
+import { vibeNames } from "../core/vibes.ts";
+import type { Engine } from "../engine.ts";
+
+// A request lives in the page's URL: like and with hold ids, genre and vibe
+// hold names, and each can repeat. Anything unknown or malformed is dropped,
+// so an old link still opens.
+
+export type Kind = "like" | "with" | "genre" | "vibe";
+
+export interface Chip {
+  kind: Kind;
+  value: string;
+  label: string;
+}
+
+export interface Request {
+  query: Query;
+  chips: Chip[];
+}
+
+const MAX_CHIPS = 12;
+
+export function readRequest(p: URLSearchParams, engine: Engine): Request {
+  const c = engine.catalogue;
+  const chips: Chip[] = [];
+  const each = <T>(kind: Kind, find: (v: string) => { value: T; label: string } | undefined): T[] => {
+    const out: T[] = [];
+    for (const v of new Set(p.getAll(kind))) {
+      const hit = chips.length < MAX_CHIPS ? find(v) : undefined;
+      if (!hit) continue;
+      chips.push({ kind, value: v, label: hit.label });
+      out.push(hit.value);
+    }
+    return out;
+  };
+  const id = (v: string) => (/^\d{1,10}$/.test(v) ? Number(v) : -1);
+  const number = (k: string) => {
+    const v = p.get(k) ?? "";
+    return /^\d{1,4}$/.test(v) ? Number(v) : undefined;
+  };
+
+  const similarTo = each("like", (v) => {
+    const m = c.movie(id(v));
+    return m && { value: m.id, label: m.year ? `${m.title} (${m.year})` : m.title };
+  });
+  const people = each("with", (v) => {
+    const person = c.person(id(v));
+    return person && { value: person.id, label: person.name };
+  });
+  const genres = each("genre", (v) => (allGenres.includes(v) ? { value: v, label: v } : undefined));
+  const vibes = each("vibe", (v) => {
+    const vibe = engine.vibe(v);
+    return vibe && { value: vibe, label: vibe.name };
+  });
+  const mode = p.get("mode");
+  return {
+    chips,
+    query: {
+      people,
+      genres,
+      similarTo,
+      vibes,
+      everyone: p.get("all") === "1",
+      yearFrom: number("from"),
+      yearTo: number("to"),
+      minRuntime: number("min"),
+      maxRuntime: number("max"),
+      mode: (mode === "new" || mode === "rewatch" ? mode : "any") as Mode,
+      count: 5,
+    },
+  };
+}
+
+// asksSomething tells an empty page from a request.
+export function asksSomething({ query: q, chips }: Request): boolean {
+  return chips.length > 0 || q.mode === "rewatch" ||
+    [q.yearFrom, q.yearTo, q.minRuntime, q.maxRuntime].some((v) => v !== undefined);
+}
+
+export interface Suggestion extends Chip {
+  detail: string;
+}
+
+// suggest answers the search box with everything the text could mean.
+export function suggest(text: string, engine: Engine): Suggestion[] {
+  const q = text.trim().toLowerCase();
+  if (q === "") return [];
+  const c = engine.catalogue;
+  // "dark" should offer Dark before Dark Humor, and both before Film Noir
+  const named = (names: string[], n: number) =>
+    names.filter((x) => new RegExp("(^|[\\s-])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(x.toLowerCase()))
+      .sort((a, b) => a.length - b.length).slice(0, n);
+  const genres = named(allGenres, 3);
+  const vibes = named(vibeNames, 4);
+  const tags = q.length < 3 ? [] : c.searchTags(q, 12).filter((t) => engine.vibe(t)?.name === t && !vibes.includes(t));
+  const out: Suggestion[] = [
+    ...genres.map((g) => ({ kind: "genre" as const, value: g, label: g, detail: "Genre" })),
+    ...vibes.map((v) => ({ kind: "vibe" as const, value: v, label: v, detail: "Vibe" })),
+    ...c.search(q, 5).map((m) => ({
+      kind: "like" as const,
+      value: String(m.id),
+      label: m.title,
+      detail: m.year ? `Movie, ${m.year}` : "Movie",
+    })),
+    ...c.searchPeople(q, 3).map((p) => ({
+      kind: "with" as const,
+      value: String(p.id),
+      label: p.name,
+      detail: "Person",
+    })),
+    ...tags.slice(0, 4).map((t) => ({ kind: "vibe" as const, value: t, label: t, detail: "Tag" })),
+  ];
+  // whatever was typed in full goes to the top
+  return out.sort((a, b) => Number(b.label.toLowerCase() === q) - Number(a.label.toLowerCase() === q));
+}

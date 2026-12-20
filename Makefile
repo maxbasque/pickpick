@@ -1,9 +1,9 @@
 OUT   ?= pickpick
 DENO  ?= deno
 FLAGS := --allow-net --allow-read --allow-write --allow-env --allow-run --allow-ffi \
-         --include src/web/static --include src/db/schema.sql --include src/server_worker.ts
+         --include src/web/static --include src/db/schema.sql --include src/server_worker.ts --include src/ingest/worker.ts
 
-.PHONY: build mac dev test check fmt install uninstall clean
+.PHONY: build mac dev test golden check fmt install uninstall clean
 
 build:
 	$(DENO) compile $(FLAGS) --output "$(OUT)" cmd/pickpick.ts
@@ -26,6 +26,10 @@ check:
 
 fmt:
 	$(DENO) fmt
+
+# recommendation quality, against the real catalogue on this machine
+golden:
+	$(DENO) task golden
 
 # Linux, current user only. On macOS use packaging/macos/build-app.sh.
 install:

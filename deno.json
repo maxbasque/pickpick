@@ -2,6 +2,7 @@
   "tasks": {
     "dev": "deno run --allow-all cmd/pickpick.ts serve",
     "test": "deno test --allow-all",
+    "golden": "deno run --allow-all src/golden.ts",
     "check": "deno check cmd/ src/ && deno lint"
   },
   "imports": {

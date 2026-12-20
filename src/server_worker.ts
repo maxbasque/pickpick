@@ -6,27 +6,26 @@
 
 /// <reference lib="deno.worker" />
 
-import { openCatalogue, PREFERRED_PORT } from "./app.ts";
-import type { Catalogue } from "./db/catalogue.ts";
+import { type App, openApp, PREFERRED_PORT } from "./app.ts";
 import { Logger, setDefaultLogger } from "./log.ts";
 import { serve } from "./web/server.ts";
 
 const ctl = new AbortController();
 let serving: Promise<void> | undefined;
-let catalogue: Catalogue | undefined;
+let app: App | undefined;
 
 self.onmessage = async (e: MessageEvent) => {
   if (e.data.cmd === "stop") {
     ctl.abort();
     await serving;
-    catalogue?.close();
+    app?.close();
     self.postMessage({ type: "stopped" });
     return;
   }
   setDefaultLogger(Logger.toFile(e.data.logPath));
   try {
-    catalogue = openCatalogue();
-    serving = serve(catalogue, ctl.signal, PREFERRED_PORT, {
+    app = openApp();
+    serving = serve(app, ctl.signal, PREFERRED_PORT, {
       fallback: true,
       onListen: (port) => self.postMessage({ type: "listening", port }),
     });
