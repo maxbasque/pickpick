@@ -16,6 +16,12 @@ export function dataDir(): string {
   return join(Deno.env.get("XDG_DATA_HOME") || join(homeDir(), ".local", "share"), APP);
 }
 
+// configDir holds secrets.yaml.
+export function configDir(): string {
+  if (mac) return dataDir();
+  return join(Deno.env.get("XDG_CONFIG_HOME") || join(homeDir(), ".config"), APP);
+}
+
 // cacheDir holds what can be deleted and rebuilt at any time.
 export function cacheDir(): string {
   if (mac) return join(homeDir(), "Library", "Caches", APP);

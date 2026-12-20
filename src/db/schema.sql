@@ -10,7 +10,8 @@ CREATE TABLE movie (
   rating         REAL NOT NULL,       -- IMDb average
   votes          INTEGER NOT NULL,
   ml_id          INTEGER,
-  tmdb_id        INTEGER
+  poster         TEXT,                -- path on TMDB's image server
+  overview       TEXT
 ) STRICT;
 
 CREATE TABLE person (
@@ -50,7 +51,7 @@ CREATE TABLE tag (
   id         INTEGER PRIMARY KEY,
   name       TEXT NOT NULL UNIQUE,
   genome_col INTEGER UNIQUE,
-  movies     INTEGER NOT NULL DEFAULT 0   -- how many movies users gave it to
+  movies     INTEGER NOT NULL DEFAULT 0   -- how many movies users or TMDB gave it to
 ) STRICT;
 
 -- tags people put on movies, with how many of them did
@@ -61,6 +62,14 @@ CREATE TABLE user_tag (
   PRIMARY KEY (movie_id, tag_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX user_tag_tag ON user_tag (tag_id, movie_id);
+
+-- TMDB's keywords, as tags
+CREATE TABLE keyword (
+  movie_id INTEGER NOT NULL REFERENCES movie (id),
+  tag_id   INTEGER NOT NULL REFERENCES tag (id),
+  PRIMARY KEY (movie_id, tag_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX keyword_tag ON keyword (tag_id, movie_id);
 
 -- Tag Genome relevance, one byte (0-255) per tag in genome_col order
 CREATE TABLE genome (

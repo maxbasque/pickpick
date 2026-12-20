@@ -1,7 +1,10 @@
 import vibes from "../../data/vibes.json" with { type: "json" };
+import keywords from "../../data/keyword-vibes.json" with { type: "json" };
 import type { Vibe } from "./types.ts";
 
 const table: Record<string, Record<string, number>> = vibes;
+// TMDB's words for the same moods, for movies the Tag Genome doesn't cover
+const also: Record<string, string[]> = keywords;
 
 export const vibeNames = Object.keys(table);
 
@@ -13,7 +16,7 @@ export function findVibe(word: string): Vibe | undefined {
   const name = byPlain.get(plain(word));
   return name === undefined
     ? undefined
-    : { name, tags: Object.entries(table[name]).map(([name, weight]) => ({ name, weight })) };
+    : { name, tags: Object.entries(table[name]).map(([name, weight]) => ({ name, weight })), also: also[name] ?? [] };
 }
 
 // Every tag the table relies on, for checking against the real data.

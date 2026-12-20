@@ -2,7 +2,7 @@
 
 Recommends a few movies from whatever you give it: people, genres, a similar movie, a vibe. A local desktop app for Linux and macOS, in TypeScript on Deno, with server-rendered HTML in a native WebKit window.
 
-**Status:** finds movies by similar movie, person, genre, vibe, year and runtime, and keeps a list of what you've seen. Still to come: TMDB (posters, a third opinion on genres, recent movies' keywords), Rotten Tomatoes scores, and a Letterboxd import.
+**Status:** finds movies by similar movie, person, genre, vibe, year and runtime, with posters and summaries from TMDB, and keeps a list of what you've seen. Still to come: a Letterboxd import. Rotten Tomatoes scores are on hold.
 
 ```bash
 make install   # Linux: binary in ~/.local/bin plus an app menu entry
@@ -12,7 +12,7 @@ make golden    # recommendation quality, against your real catalogue
 pickpick rec --like "Heat" --vibe melancholic   # picks in the terminal
 ```
 
-The first launch downloads about 1.6 GB from IMDb and MovieLens and builds the catalogue (about 90 MB) in a few minutes. The data is for personal, non-commercial use, so it can't ship with the app.
+The first launch downloads about 1.6 GB from IMDb and MovieLens and builds the catalogue (about 110 MB) in a few minutes. With a TMDB token (Settings), it then looks up every movie there too: about 25 minutes the first time, while the app is already usable. TMDB's data is renewed before it is six months old, as its terms require. The data is for personal, non-commercial use, so it can't ship with the app.
 
 ## Where things are
 

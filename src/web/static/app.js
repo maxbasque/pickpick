@@ -212,6 +212,18 @@ if (ingest) {
     watch();
   });
   watch();
+  $("#tmdb").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await request("/tmdb", { method: "POST", body: new URLSearchParams(new FormData(e.target)) });
+    } catch (err) {
+      return say("That didn't work: " + err.message);
+    }
+    e.target.reset();
+    scrollTo(0, 0);
+    await swap("#ingest", "/ingest");
+    watch();
+  });
   $("#restore")?.addEventListener("click", async () => {
     await post("/restore");
     location.reload();

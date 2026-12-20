@@ -3,13 +3,16 @@ import { Catalogue, NoCatalogue } from "./db/catalogue.ts";
 import { UserData } from "./db/user.ts";
 import { Engine } from "./engine.ts";
 import { log } from "./log.ts";
+import { MAX_AGE_DAYS } from "./ingest/tmdb.ts";
 import { cacheDir, dataDir } from "./paths.ts";
+import { readSecrets, secretsPath, writeTmdbToken } from "./secrets.ts";
 
 // Quark's uses 7373; this sits beside it.
 export const PREFERRED_PORT = 7474;
 
 export const cataloguePath = () => join(dataDir(), "movies.db");
 export const userPath = () => join(dataDir(), "user.db");
+export const tmdbPath = () => join(cacheDir(), "tmdb.db");
 export const rawDir = () => join(cacheDir(), "raw");
 
 export interface IngestStatus {
@@ -25,7 +28,7 @@ export class App {
   readonly ingest: IngestStatus = { running: false, stage: "", error: "" };
   #engine: Engine | undefined;
 
-  constructor(readonly paths: { catalogue: string; user: string; raw: string }) {
+  constructor(readonly paths: { catalogue: string; user: string; raw: string; tmdb: string; secrets: string }) {
     this.user = new UserData(paths.user);
   }
 
@@ -54,17 +57,36 @@ export class App {
     worker.onmessage = ({ data }) => {
       if (data.stage) this.ingest.stage = data.stage;
       if (data.error) end(data.error);
-      if (data.done) {
+      if (data.ready || data.done) {
         this.#engine?.catalogue.close();
         this.#engine = undefined;
-        end();
       }
+      if (data.done) end();
     };
     worker.onerror = (e) => {
       e.preventDefault();
       end(e.message);
     };
-    worker.postMessage({ rawDir: this.paths.raw, dbPath: this.paths.catalogue, minVotes });
+    worker.postMessage({
+      rawDir: this.paths.raw,
+      dbPath: this.paths.catalogue,
+      minVotes,
+      tmdb: { token: readSecrets(this.paths.secrets).tmdbToken, cachePath: this.paths.tmdb },
+    });
+  }
+
+  // refreshIfStale renews TMDB's data before the six months its terms allow
+  // are up. Call it once at startup.
+  refreshIfStale() {
+    const tmdb = this.engine?.catalogue.sourceDates().find((d) => d.source === "tmdb");
+    if (tmdb && Date.now() - Date.parse(tmdb.at) > MAX_AGE_DAYS * 864e5) this.startIngest();
+  }
+
+  get hasTmdbToken(): boolean {
+    return readSecrets(this.paths.secrets).tmdbToken !== undefined;
+  }
+  setTmdbToken(token: string) {
+    writeTmdbToken(token, this.paths.secrets);
   }
 
   close() {
@@ -73,4 +95,5 @@ export class App {
   }
 }
 
-export const openApp = () => new App({ catalogue: cataloguePath(), user: userPath(), raw: rawDir() });
+export const openApp = () =>
+  new App({ catalogue: cataloguePath(), user: userPath(), raw: rawDir(), tmdb: tmdbPath(), secrets: secretsPath() });

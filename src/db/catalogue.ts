@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 // SCHEMA_VERSION goes up whenever schema.sql changes; an older file has to be
 // rebuilt by the ingest.
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface Movie {
   id: number;

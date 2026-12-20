@@ -1,10 +1,11 @@
 import weights from "../../data/weights.json" with { type: "json" };
-import type { Scores, Seen } from "./types.ts";
+import type { Scores, Seen, Vibe } from "./types.ts";
 
 export { weights };
 
 // combine averages the scores that apply to this request; what you didn't ask
-// about has no influence.
+// about has no influence. A great movie that hardly fits is still no answer, so
+// quality counts in full only from a fair fit up.
 export function combine(parts: Omit<Scores, "total">): Scores {
   let sum = 0, of = 0;
   for (const [k, w] of Object.entries(weights.total)) {
@@ -12,6 +13,12 @@ export function combine(parts: Omit<Scores, "total">): Scores {
     if (v === undefined) continue;
     sum += w * v;
     of += w;
+  }
+  const { quality: q, rewatch: _, ...asked } = parts;
+  const fits = Object.values(asked).filter((v) => v !== undefined);
+  if (fits.length > 0) {
+    const fit = fits.reduce((a, b) => a + b, 0) / fits.length;
+    sum -= weights.total.quality * q * (1 - Math.min(1, fit / 0.5));
   }
   return { ...parts, total: sum / of };
 }
@@ -37,6 +44,19 @@ export function vibeScore(tags: { name: string; weight: number }[], relevance: (
     }
   }
   return clamp((wantOf ? want / wantOf : 0) - (avoidOf ? 0.5 * avoid / avoidOf : 0));
+}
+
+// thinVibeScore does the same from a handful of tags. There, a missing tag
+// means nobody bothered, so any hit counts and more hits add up.
+export function thinVibeScore(vibe: Vibe, strength: (tag: string) => number): number {
+  let miss = 1, avoid = 0;
+  const wanted = new Map((vibe.also ?? []).map((name) => [name, 0.8]));
+  for (const { name, weight } of vibe.tags) {
+    if (weight > 0) wanted.set(name, Math.max(weight, wanted.get(name) ?? 0));
+    else avoid = Math.max(avoid, -weight * strength(name));
+  }
+  for (const [name, weight] of wanted) miss *= 1 - 0.8 * weight * strength(name);
+  return clamp(weights.userTagTrust * (1 - miss) * 1.3 - 0.5 * avoid);
 }
 
 // rewatchScore says how much someone might want to see a movie again: did they

@@ -1,7 +1,7 @@
 [
   {
     "ask": ["--like", "Heat (1995)"],
-    "want": ["Collateral", "The Town", "Drive", "The Departed"],
+    "want": ["Collateral", "The Town", "Drive", "The Departed", "Thief"],
     "never": ["Amélie"]
   },
   { "ask": ["--like", "Heat (1995)", "--vibe", "melancholic"], "want": ["Le Samouraï", "The Killer", "Taxi Driver"] },
@@ -52,5 +52,24 @@
   {
     "ask": ["--genre", "crime"],
     "want": ["The Godfather Part II", "The Dark Knight", "Pulp Fiction", "The Silence of the Lambs"]
+  },
+  {
+    "ask": ["--vibe", "scary", "--from", "2024"],
+    "want": ["Sinners", "Smile 2", "Longlegs", "Weapons", "Nosferatu", "The Substance", "Terrifier 3"],
+    "never": ["Dune: Part Two", "Punjab '95"]
+  },
+  { "ask": ["--like", "Dune: Part Two"], "want": ["Dune", "Dune: Part Three", "Star Wars: Episode IV - A New Hope"] },
+  {
+    "ask": ["--like", "The Substance"],
+    "want": [
+      "The Fly",
+      "Titane",
+      "Black Swan",
+      "Videodrome",
+      "Raw",
+      "Crimes of the Future",
+      "The Neon Demon",
+      "Death Becomes Her"
+    ]
   }
 ]

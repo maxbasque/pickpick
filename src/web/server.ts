@@ -28,6 +28,7 @@ export function routes(app: App): Handler {
         movies: engine?.catalogue.count() ?? null,
         dates: engine?.catalogue.sourceDates() ?? [],
         dismissed: app.user.dismissed().length,
+        hasTmdbToken: app.hasTmdbToken,
       }));
     }
     if (pathname === "/ingest") return page(ingestPanel(app.ingest, !engine).value);
@@ -64,6 +65,15 @@ export function routes(app: App): Handler {
       return done();
     }
     if (pathname === "/ingest") {
+      app.startIngest();
+      return done();
+    }
+    if (pathname === "/tmdb") {
+      try {
+        app.setTmdbToken(String((await req.formData()).get("token") ?? "").trim());
+      } catch (err) {
+        return httpError(err instanceof Error ? err.message : String(err), 400);
+      }
       app.startIngest();
       return done();
     }
@@ -135,7 +145,8 @@ function page(body: string): Response {
   return new Response(body, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "Content-Security-Policy":
+        "default-src 'self'; img-src 'self' https://image.tmdb.org; frame-ancestors 'none'; base-uri 'none'",
       "Cache-Control": "no-store",
     },
   });

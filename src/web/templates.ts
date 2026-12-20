@@ -124,18 +124,24 @@ function nothing(r: Request): Safe {
 
 const sourceNames: Record<string, string> = { imdb: "IMDb", movielens: "MovieLens", tmdb: "TMDB" };
 
+const POSTERS = "https://image.tmdb.org/t/p/w342";
+
 function card(p: Pick): Safe {
   const sure = p.genres.filter((g) => g.confidence === 1).map((g) => g.name);
   const disputed = p.genres.filter((g) => g.confidence < 1)
     .map((g) => `${g.name} (${g.sources.map((s) => sourceNames[s]).join(" and ")} only)`);
   const match = Math.round(p.scores.total * 100);
+  // the poster repeats the title, so it's decoration to a screen reader
   return html`<article class="pick" data-id="${p.id}">
+${p.poster && html`<img class="poster" src="${POSTERS + p.poster}" alt="" width="132" height="198" loading="lazy">`}
+<div class="about">
 <h2><a href="https://www.imdb.com/title/${
     imdbId(p.id)
   }/" target="_blank" rel="noreferrer">${p.title}</a> <span class="year">${p.year}</span></h2>
 <p class="facts"><span class="match">${match}% match</span><span>IMDb ${p.rating.toFixed(1)}</span>${
     p.runtime && html`<span>${p.runtime} min</span>`
   }${p.originalTitle !== p.title && html`<span>${p.originalTitle}</span>`}</p>
+${p.overview && html`<p class="overview">${p.overview}</p>`}
 <p class="genres">${sure.join(", ")}${
     disputed.length > 0 && html`
       <span class="muted">${(sure.length > 0 ? "· " : "") + disputed.join(", ")}</span>
@@ -146,7 +152,7 @@ ${p.vibe.length > 0 && html`<p><span class="why">Vibe</span> ${p.vibe.join(", ")
 ${p.shared.length > 0 && html`<p><span class="why">In common</span> ${p.shared.join(", ")}</p>`}
 ${p.lessCertain && html`<p class="muted">Less certain: few people have described this one.</p>`}
 <div class="actions">${seenButtons(p.seen)}<button type="button" data-do="dismiss">Don't suggest</button></div>
-</article>`;
+</div></article>`;
 }
 
 function seenButtons(seen: Seen | undefined): Safe {
@@ -204,6 +210,7 @@ export interface SettingsView {
   movies: number | null; // null before the first catalogue
   dates: { source: string; at: string }[];
   dismissed: number;
+  hasTmdbToken: boolean;
 }
 
 export function settingsPage(v: SettingsView): string {
@@ -225,7 +232,18 @@ export function settingsPage(v: SettingsView): string {
           v.dismissed === 1 ? "movie" : "movies"
         }.</p><button type="button" id="restore">Allow them again</button></section>`}
       <section>
+        <h2>Posters and recent movies</h2>
+        <p>${v.hasTmdbToken ? "A TMDB token is saved. Paste another to replace it." : html`
+          With a free <a href="https://www.themoviedb.org/settings/api" target="_blank"
+            rel="noreferrer">TMDB token</a>, PickPick adds posters, summaries and the moods of recent movies. Paste the “API Read Access Token”.
+        `}</p>
+        <form id="tmdb"
+          class="inline"><input name="token" type="password" aria-label="TMDB token" placeholder="TMDB token" autocomplete="off" required><button type="submit">Save</button></form>
+      </section>
+      <section>
         <h2>Data</h2>
+        <p
+          class="muted"><img class="tmdb" src="/static/tmdb.svg" alt="TMDB" width="92" height="12"> This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
         <p
           class="muted">Information courtesy of <a href="https://www.imdb.com" target="_blank" rel="noreferrer">IMDb</a>, used with permission. Tags and moods from <a href="https://grouplens.org/datasets/movielens/" target="_blank" rel="noreferrer">MovieLens</a> by GroupLens. For personal use.</p>
       </section>
@@ -235,7 +253,9 @@ export function settingsPage(v: SettingsView): string {
 
 export function ingestPanel(s: IngestStatus, first: boolean): Safe {
   if (s.running) {
-    return html`<p class="working" data-running="true"><span class="spinner" aria-hidden="true"></span>${s.stage}…</p>`;
+    return html`<p class="working" data-running="true"><span class="spinner" aria-hidden="true"></span>${s.stage}…</p>${
+      !first && html`<p class="muted">You can <a href="/">keep using PickPick</a> meanwhile.</p>`
+    }`;
   }
   return html`${
     s.error && html`<p class="error">That didn't work: ${s.error}</p>`

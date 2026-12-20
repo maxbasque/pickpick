@@ -4,6 +4,12 @@ import { clamp, weights } from "./score.ts";
 const ignore = new RegExp(`^(${ignored.patterns.join("|")})$`);
 export const saysSomething = (tag: string) => !ignore.test(tag);
 
+// TMDB also files a movie's tone as keywords ("biting", "commanding"). One
+// such word is too vague to call two movies alike; the Tag Genome, which rates
+// every movie on every mood, does that properly.
+const tone = new Set(ignored.tone);
+export const isTopic = (tag: string) => saysSomething(tag) && !tone.has(tag);
+
 // Genome holds the Tag Genome's movies x tags table, prepared for two
 // questions: how strongly does a tag apply, and how alike are two movies.
 export class Genome {

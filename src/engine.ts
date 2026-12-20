@@ -1,14 +1,14 @@
 import type { Catalogue, Movie } from "./db/catalogue.ts";
 import { diversify } from "./core/diversify.ts";
-import { clamp, combine, quality, rewatchScore, together, vibeScore, weights } from "./core/score.ts";
+import { clamp, combine, quality, rewatchScore, thinVibeScore, together, vibeScore, weights } from "./core/score.ts";
 import {
   type Crew,
   crewOverlap,
   Genome,
   genreOverlap,
+  isTopic,
   likeness,
   type Parts,
-  saysSomething,
   userTagStrength,
 } from "./core/similarity.ts";
 import type { Query, Scores, Seen, Vibe } from "./core/types.ts";
@@ -19,6 +19,8 @@ export interface Pick extends Movie {
   runtime: number | null;
   rating: number;
   votes: number;
+  poster: string | null;
+  overview: string | null;
   scores: Scores;
   people: { name: string; roles: string[] }[]; // of the ones asked for
   genres: { name: string; confidence: number; sources: string[] }[];
@@ -28,10 +30,16 @@ export interface Pick extends Movie {
   lessCertain: boolean; // judged from a few user tags, not the Tag Genome
 }
 
+// KEYWORD is how strongly one TMDB keyword applies: about as much as a tag two
+// people chose.
+const KEYWORD = 0.75;
+
 interface Row extends Movie {
   runtime: number | null;
   rating: number;
   votes: number;
+  poster: string | null;
+  overview: string | null;
 }
 
 interface Candidate extends Row {
@@ -43,6 +51,7 @@ interface Candidate extends Row {
 export class Engine {
   readonly #genome: Genome;
   readonly #genres = new Map<number, Map<string, number>>();
+  readonly #movies: number;
 
   constructor(readonly catalogue: Catalogue, readonly user?: UserData) {
     const db = catalogue.db;
@@ -54,6 +63,7 @@ export class Engine {
       scores: Uint8Array;
     }[];
     this.#genome = new Genome(tags.map((t) => t.name), movies);
+    this.#movies = catalogue.count();
     for (const r of db.prepare("SELECT movie_id, genre, confidence FROM movie_genre").iterate()) {
       const id = r.movie_id as number;
       let m = this.#genres.get(id);
@@ -78,7 +88,8 @@ export class Engine {
     const similar = q.similarTo.map((id) => this.#similarTo(id));
     const vibe = q.vibes.length > 0 ? this.#vibes(q.vibes) : undefined;
 
-    const scored: Candidate[] = rows.map((m) => ({
+    const fits = vibe ? rows.filter((m) => vibe(m.id) !== undefined) : rows;
+    const scored: Candidate[] = fits.map((m) => ({
       ...m,
       scores: combine({
         genre: q.genres.length > 0 ? together(q.genres.map((g) => this.#confidence(m.id, g))) : undefined,
@@ -111,7 +122,7 @@ export class Engine {
       args.push(...q.people, q.everyone ? new Set(q.people).size : 1);
     }
     return this.catalogue.db.prepare(
-      `SELECT id, title, original_title AS originalTitle, year, runtime, rating, votes FROM movie
+      `SELECT id, title, original_title AS originalTitle, year, runtime, rating, votes, poster, overview FROM movie
        ${where.length > 0 ? "WHERE " + where.join(" AND ") : ""}`,
     ).all(...args) as unknown as Row[];
   }
@@ -130,18 +141,21 @@ export class Engine {
     return sure.length >= enough ? sure : above(relaxed);
   }
 
-  // userTags maps movie to how strongly people applied any of these tags.
+  // userTags maps movie to how strongly people, or TMDB's keywords, apply any
+  // of these tags.
   #userTags(tags: string[]): Map<number, Map<string, number>> {
     const out = new Map<number, Map<string, number>>();
     const rows = this.catalogue.db.prepare(
-      `SELECT movie_id, name, users FROM user_tag JOIN tag ON tag.id = tag_id
-       WHERE tag_id IN (SELECT id FROM tag WHERE name IN (SELECT value FROM json_each(?)))`,
+      `WITH wanted AS (SELECT id, name FROM tag WHERE name IN (SELECT value FROM json_each(?)))
+       SELECT movie_id, name, users FROM user_tag JOIN wanted ON id = tag_id
+       UNION ALL SELECT movie_id, name, NULL FROM keyword JOIN wanted ON id = tag_id`,
     ).iterate(JSON.stringify(tags));
     for (const r of rows) {
       const id = r.movie_id as number;
       let m = out.get(id);
       if (!m) out.set(id, m = new Map());
-      m.set(r.name as string, userTagStrength(r.users as number));
+      const strength = r.users === null ? KEYWORD : userTagStrength(r.users as number);
+      m.set(r.name as string, Math.max(strength, m.get(r.name as string) ?? 0));
     }
     return out;
   }
@@ -154,15 +168,26 @@ export class Engine {
       this.#genome.relevance(movie, tag) ?? weights.userTagTrust * (user.get(movie)?.get(tag) ?? 0);
   }
 
-  #vibes(vibes: Vibe[]): (movie: number) => number {
-    const relevance = this.#relevance(vibes.flatMap((v) => v.tags.map((t) => t.name)));
-    return (movie) => together(vibes.map((v) => vibeScore(v.tags, (tag) => relevance(movie, tag))));
+  // vibes rates movies against every vibe. Undefined means there's no sign of
+  // one of them, so the movie is no answer at all.
+  #vibes(vibes: Vibe[]): (movie: number) => number | undefined {
+    const words = vibes.flatMap((v) => [...v.tags.map((t) => t.name), ...(v.also ?? [])]);
+    const relevance = this.#relevance(words), user = this.#userTags(words);
+    return (movie) => {
+      const scores = vibes.map((v) =>
+        this.#genome.has(movie)
+          ? vibeScore(v.tags, (tag) => relevance(movie, tag))
+          : thinVibeScore(v, (tag) => user.get(movie)?.get(tag) ?? 0)
+      );
+      return Math.min(...scores) < weights.vibeFloor ? undefined : together(scores);
+    };
   }
 
   #similarTo(ref: number): (movie: number) => number {
     const genres = this.#genres.get(ref) ?? new Map();
     const crew = this.#crew(ref);
     const sharedCrew = this.#sharedCrew(ref);
+    const keywords = this.#sharedKeywords(ref);
     const profile = this.#profile(ref);
     const total = profile.reduce((sum, t) => sum + t.weight, 0);
     const relevance = this.#relevance(profile.map((t) => t.name));
@@ -170,11 +195,13 @@ export class Engine {
       const parts: Parts = { genres: genreOverlap(genres, this.#genres.get(movie) ?? new Map()) };
       const other = sharedCrew.get(movie);
       parts.crew = other ? crewOverlap(crew, other) : 0;
+      if (keywords) parts.keywords = keywords.get(movie) ?? 0;
       const cosine = this.#genome.cosine(ref, movie);
       // 0.8 is about as alike as two movies get short of being sequels
       if (cosine !== undefined) parts.tags = clamp(cosine / 0.8);
       else if (total > 0) {
-        parts.tags = profile.reduce((sum, t) => sum + t.weight * relevance(movie, t.name), 0) / total;
+        // thin data never matches on everything, so part of it is plenty
+        parts.tags = profile.reduce((sum, t) => sum + t.weight * relevance(movie, t.name), 0) / total / 0.6;
       }
       return likeness(parts);
     };
@@ -185,11 +212,17 @@ export class Engine {
     const top = this.#genome.top(movie, 12);
     if (top.length > 0) return top;
     const rows = this.catalogue.db.prepare(
-      `SELECT name, users, movies FROM user_tag JOIN tag ON tag.id = tag_id WHERE movie_id = ?`,
-    ).all(movie) as { name: string; users: number; movies: number }[];
-    return rows.filter((r) => saysSomething(r.name))
-      .map((r) => ({ name: r.name, weight: userTagStrength(r.users) / Math.log(2 + r.movies) }))
-      .sort((a, b) => b.weight - a.weight).slice(0, 12);
+      `SELECT name, movies, max(strength) AS users, max(keyword) AS keyword FROM (
+         SELECT tag_id, users AS strength, 0 AS keyword FROM user_tag WHERE movie_id = ?1
+         UNION ALL SELECT tag_id, 0, 1 FROM keyword WHERE movie_id = ?1
+       ) JOIN tag ON tag.id = tag_id GROUP BY tag_id`,
+    ).all(movie) as { name: string; users: number; movies: number; keyword: number }[];
+    return rows.filter((r) => isTopic(r.name))
+      .map((r) => ({
+        name: r.name,
+        weight: Math.max(userTagStrength(r.users), r.keyword * KEYWORD) * Math.sqrt(Math.log(this.#movies / r.movies)),
+      }))
+      .sort((a, b) => b.weight - a.weight).slice(0, 20);
   }
 
   #crew(movie: number): Crew {
@@ -213,6 +246,28 @@ export class Engine {
       let crew = out.get(r.movie_id);
       if (!crew) out.set(r.movie_id, crew = { director: new Set(), writer: new Set(), actor: new Set() });
       crew[r.role].add(r.person_id);
+    }
+    return out;
+  }
+
+  // sharedKeywords rates how much of a movie's TMDB keywords others share,
+  // rare ones counting most. Undefined if it has none.
+  #sharedKeywords(ref: number): Map<number, number> | undefined {
+    const rows = this.catalogue.db.prepare(
+      "SELECT tag_id, name, movies FROM keyword JOIN tag ON tag.id = tag_id WHERE movie_id = ?",
+    ).all(ref) as { tag_id: number; name: string; movies: number }[];
+    const telling = rows.filter((r) => isTopic(r.name))
+      .map((r) => ({ id: r.tag_id, weight: Math.log(this.#movies / r.movies) }));
+    if (telling.length < 3) return undefined;
+    const total = telling.reduce((sum, t) => sum + t.weight, 0);
+    const out = new Map<number, number>();
+    const carriers = this.catalogue.db.prepare("SELECT movie_id FROM keyword WHERE tag_id = ?");
+    for (const t of telling) {
+      for (const r of carriers.iterate(t.id)) {
+        // even close relatives share only about a third
+        const id = r.movie_id as number;
+        out.set(id, (out.get(id) ?? 0) + t.weight / total / 0.35);
+      }
     }
     return out;
   }
@@ -248,7 +303,10 @@ export class Engine {
       const relevance = this.#relevance(profile);
       return profile.filter((t) => relevance(c.id, t) > 0.25);
     });
-    const wanted = q.vibes.flatMap((v) => v.tags.filter((t) => t.weight > 0).map((t) => t.name));
+    const wanted = q.vibes.flatMap((v) => [
+      ...v.tags.filter((t) => t.weight > 0).map((t) => t.name),
+      ...(this.#genome.has(c.id) ? [] : v.also ?? []),
+    ]);
     const relevance = this.#relevance(wanted);
     const vibe = wanted.map((t) => ({ t, r: relevance(c.id, t) })).filter((x) => x.r > 0.25)
       .sort((a, b) => b.r - a.r).map((x) => x.t);

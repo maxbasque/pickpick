@@ -25,6 +25,7 @@ self.onmessage = async (e: MessageEvent) => {
   setDefaultLogger(Logger.toFile(e.data.logPath));
   try {
     app = openApp();
+    app.refreshIfStale();
     serving = serve(app, ctl.signal, PREFERRED_PORT, {
       fallback: true,
       onListen: (port) => self.postMessage({ type: "listening", port }),

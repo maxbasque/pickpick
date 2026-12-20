@@ -3,6 +3,7 @@ import { Catalogue } from "../db/catalogue.ts";
 import { directory, downloadMembers, endOfDirectory } from "./download.ts";
 import { eachCsvRow, splitCsv } from "./lines.ts";
 import { build, type Files } from "./run.ts";
+import { fetchMissing, MAX_AGE_DAYS, TmdbCache } from "./tmdb.ts";
 
 const dir = Deno.makeTempDirSync();
 
@@ -63,18 +64,22 @@ Deno.test("the sources become a catalogue", async () => {
     genomeScores: await csv("genome-scores", ["movieId,tagId,relevance", "6,1,1.0", "6,2,0.1", "7,1,0.5"]),
   };
   const path = `${dir}/movies.db`;
-  await build(files, path, 1000);
+  const cache = new TmdbCache(":memory:");
+  const about = { tmdbId: 949, genres: ["Crime", "TV Movie"], poster: "/p.jpg", overview: "Cops and robbers." };
+  cache.put(113277, { ...about, keywords: ["heist", "rare keyword"] });
+  cache.put(3, { ...about, keywords: [] }); // not in the catalogue
+  await build(files, path, 1000, undefined, cache);
+  cache.close();
 
   const c = new Catalogue(path);
   // deno-lint-ignore no-explicit-any
   const all = (sql: string) => c.db.prepare(sql).all().map((r) => Object.values(r)) as any;
-  assertEquals(all("SELECT id, title, year, runtime, ml_id, tmdb_id FROM movie"), [[
+  assertEquals(all("SELECT id, title, year, runtime, ml_id FROM movie"), [[
     113277,
     "Heat",
     1995,
     170,
     6,
-    949,
   ]]);
   assertEquals(all("SELECT role, name FROM credit JOIN person ON id = person_id ORDER BY role"), [
     ["actor", "Al Pacino"],
@@ -87,6 +92,9 @@ Deno.test("the sources become a catalogue", async () => {
     ["Thriller"],
   ]);
   assertEquals(all("SELECT name, users FROM user_tag JOIN tag ON id = tag_id"), [["heist", 2]]);
+  assertEquals(all("SELECT name FROM keyword JOIN tag ON id = tag_id"), [["heist"]]);
+  assertEquals(all("SELECT genre FROM genre_source WHERE source = 'tmdb'"), [["Crime"]]);
+  assertEquals(all("SELECT poster, overview FROM movie"), [["/p.jpg", "Cops and robbers."]]);
   assertEquals([...all("SELECT scores FROM genome")[0][0]], [255, 26]);
   c.close();
 });
@@ -133,5 +141,31 @@ Deno.test("single files come out of a remote zip", async () => {
   await eachCsvRow(path, (f) => rows.push(f));
   assertEquals(rows, [["1", "2"]]);
   await assertRejects(() => downloadMembers(url, dir, { "nope": "nope" }), Error, "no nope inside");
+  await server.shutdown();
+});
+
+Deno.test("TMDB lookups retry, remember and expire", async () => {
+  const asked: string[] = [];
+  const server = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen() {} }, (req) => {
+    const id = new URL(req.url).pathname.split("/").pop()!;
+    asked.push(id);
+    if (req.headers.get("authorization") !== "Bearer good") return new Response(null, { status: 401 });
+    if (id === "tt0000002") return new Response(null, { status: 404 });
+    if (asked.length === 1) return new Response(null, { status: 503 });
+    return Response.json({ id: 949, genres: [{ name: "Crime" }], keywords: { keywords: [{ name: "Heist " }] } });
+  });
+  const base = `http://127.0.0.1:${server.addr.port}`;
+  const cache = new TmdbCache(":memory:");
+  await assertRejects(() => fetchMissing(cache, [5], { token: "bad", base }), Error, "refused the token");
+  asked.length = 0;
+  assertEquals(await fetchMissing(cache, [1, 2], { token: "good", base, perSecond: 1000 }), 2);
+  assertEquals(asked.length, 3); // one retry
+  assertEquals([...cache.all()], [
+    [1, { tmdbId: 949, genres: ["Crime"], keywords: ["heist"], poster: null, overview: "" }],
+  ]);
+  assertEquals(cache.missing([1, 2, 3]), [3]); // a 404 is an answer too
+  cache.expire(Date.now() + (MAX_AGE_DAYS + 1) * 864e5);
+  assertEquals(cache.missing([1, 2]), [1, 2]);
+  cache.close();
   await server.shutdown();
 });

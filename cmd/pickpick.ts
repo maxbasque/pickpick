@@ -7,7 +7,8 @@
 //   pickpick ingest               download the sources and build the catalogue
 
 import { parseArgs } from "@std/cli/parse-args";
-import { cataloguePath, openApp, PREFERRED_PORT, rawDir } from "../src/app.ts";
+import { cataloguePath, openApp, PREFERRED_PORT, rawDir, tmdbPath } from "../src/app.ts";
+import { readSecrets } from "../src/secrets.ts";
 
 const usage = `usage:
   pickpick                    open the app window
@@ -35,7 +36,18 @@ async function runIngest(argv: string[]) {
   const args = parseArgs(argv, { string: ["min-votes"], default: { "min-votes": "1000" } });
   const minVotes = Number(args["min-votes"]);
   if (!Number.isInteger(minVotes) || minVotes < 0) throw new Error("--min-votes: want a whole number");
-  await ingest({ rawDir: rawDir(), dbPath: cataloguePath(), minVotes });
+  let last = "";
+  await ingest({
+    rawDir: rawDir(),
+    dbPath: cataloguePath(),
+    minVotes,
+    tmdb: { token: readSecrets().tmdbToken, cachePath: tmdbPath() },
+    onStage: (stage) => {
+      const step = stage.replace(/\d00 of/, "000 of"); // one line per thousand movies
+      if (step !== last) console.log(stage);
+      last = step;
+    },
+  });
 }
 
 async function runRec(argv: string[]) {

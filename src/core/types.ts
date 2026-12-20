@@ -19,6 +19,7 @@ export interface Query {
 export interface Vibe {
   name: string;
   tags: { name: string; weight: number }[];
+  also?: string[]; // further words that mean it, where data is thin
 }
 
 export interface Scores {

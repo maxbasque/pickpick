@@ -1,14 +1,18 @@
 import { canonical, mergeGenres, type Source } from "../core/genres.ts";
 import { Builder } from "../db/builder.ts";
+import { Catalogue } from "../db/catalogue.ts";
 import { log } from "../log.ts";
 import { download, downloadMembers } from "./download.ts";
 import { eachCsvRow, eachImdbRow } from "./lines.ts";
+import { fetchMissing, TmdbCache, type TmdbMovie } from "./tmdb.ts";
 
 export interface Options {
   rawDir: string;
   dbPath: string;
   minVotes: number;
+  tmdb?: { token?: string; cachePath: string };
   onStage?: (stage: string) => void; // for showing progress
+  onReady?: () => void; // a first catalogue is in place, more to come
 }
 
 export interface Files {
@@ -57,7 +61,35 @@ async function fetchAll(dir: string): Promise<Files> {
 export async function ingest(opts: Options) {
   opts.onStage?.("Downloading about 1.6 GB from IMDb and MovieLens");
   const files = await fetchAll(opts.rawDir);
-  await build(files, opts.dbPath, opts.minVotes, opts.onStage);
+  const cache = opts.tmdb && new TmdbCache(opts.tmdb.cachePath);
+  try {
+    cache?.expire();
+    await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache);
+    if (!cache || !opts.tmdb?.token) return;
+    // the catalogue is usable from here on; TMDB's part takes far longer
+    opts.onReady?.();
+    const fetched = await fetchMissing(cache, byPopularity(opts.dbPath), {
+      token: opts.tmdb.token,
+      onProgress: (done, total) => {
+        opts.onStage?.(
+          `Fetching details from TMDB: ${done.toLocaleString("en")} of ${total.toLocaleString("en")} movies`,
+        );
+      },
+    });
+    if (fetched > 0) await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache);
+  } finally {
+    cache?.close();
+  }
+}
+
+// byPopularity lists a catalogue's movies, the best known first.
+function byPopularity(dbPath: string): number[] {
+  const c = new Catalogue(dbPath);
+  try {
+    return c.db.prepare("SELECT id FROM movie ORDER BY votes DESC").all().map((r) => r.id as number);
+  } finally {
+    c.close();
+  }
 }
 
 export async function build(
@@ -65,6 +97,7 @@ export async function build(
   dbPath: string,
   minVotes: number,
   onStage: (stage: string) => void = () => {},
+  cache?: TmdbCache,
 ) {
   const started = Date.now();
   const db = new Builder(dbPath);
@@ -73,15 +106,18 @@ export async function build(
     const movies = await loadMovies(files, db, minVotes);
     log.info("movies", { count: movies.size });
     const byMl = await loadLinks(files, db, movies);
-    await loadGenres(files, db, movies, byMl);
+    const tmdb = new Map([...(cache?.all() ?? [])].filter(([id]) => movies.has(id)));
+    await loadGenres(files, db, movies, byMl, tmdb);
     onStage("Reading cast and crew");
     await loadCredits(files, db, movies);
     onStage("Reading moods and styles");
     const tags = await loadGenome(files, db, byMl);
-    await loadUserTags(files, db, byMl, tags);
+    await loadTags(files, db, byMl, tags, tmdb);
     for (const [source, file] of [["imdb", files.ratings], ["movielens", files.mlTags]]) {
       db.sourceDate(source, Deno.statSync(file).mtime ?? new Date());
     }
+    const oldest = cache?.oldest();
+    if (oldest) db.sourceDate("tmdb", oldest);
     onStage("Building the search index");
     db.finish();
   } catch (err) {
@@ -115,20 +151,30 @@ async function loadMovies(files: Files, db: Builder, minVotes: number): Promise<
 // loadLinks joins MovieLens ids to ours and returns the mapping.
 async function loadLinks(files: Files, db: Builder, movies: Map<number, Kept>): Promise<Map<number, number>> {
   const byMl = new Map<number, number>();
-  await eachCsvRow(files.mlLinks, ([ml, imdbId, tmdb]) => {
+  await eachCsvRow(files.mlLinks, ([ml, imdbId]) => {
     const id = +imdbId;
     if (!movies.has(id)) return;
     byMl.set(+ml, id);
-    db.link(id, +ml, +tmdb || null);
+    db.link(id, +ml);
   });
   return byMl;
 }
 
-async function loadGenres(files: Files, db: Builder, movies: Map<number, Kept>, byMl: Map<number, number>) {
+async function loadGenres(
+  files: Files,
+  db: Builder,
+  movies: Map<number, Kept>,
+  byMl: Map<number, number>,
+  tmdb: Map<number, TmdbMovie>,
+) {
   await eachCsvRow(files.mlMovies, ([ml, , genres]) => {
     const id = byMl.get(+ml);
     if (id !== undefined) movies.get(id)!.genres.movielens = canonical("movielens", genres.split("|"));
   });
+  for (const [id, m] of tmdb) {
+    movies.get(id)!.genres.tmdb = canonical("tmdb", m.genres);
+    db.describe(id, m.poster, m.overview);
+  }
   for (const [id, m] of movies) {
     for (const [source, list] of Object.entries(m.genres)) for (const g of list) db.genreSource(id, source, g);
     for (const [g, confidence] of mergeGenres(m.genres)) db.genre(id, g, confidence);
@@ -192,27 +238,47 @@ async function loadGenome(files: Files, db: Builder, byMl: Map<number, number>):
 // the rest are mostly one person's private notes.
 const minMoviesPerTag = 20;
 
-async function loadUserTags(files: Files, db: Builder, byMl: Map<number, number>, genome: Map<string, number>) {
-  const counts = new Map<string, Map<number, number>>(); // tag -> movie -> users
+// loadTags stores what users and TMDB say about each movie, as one shared
+// list of tags.
+async function loadTags(
+  files: Files,
+  db: Builder,
+  byMl: Map<number, number>,
+  genome: Map<string, number>,
+  tmdb: Map<number, TmdbMovie>,
+) {
+  const users = new Map<string, Map<number, number>>(); // tag -> movie -> how many people
   await eachCsvRow(files.mlTags, ([, ml, tag]) => {
     const id = byMl.get(+ml);
     const name = tag?.trim().toLowerCase();
     if (id === undefined || !name) return;
-    let movies = counts.get(name);
-    if (!movies) counts.set(name, movies = new Map());
+    let movies = users.get(name);
+    if (!movies) users.set(name, movies = new Map());
     movies.set(id, (movies.get(id) ?? 0) + 1);
   });
+  const keywords = new Map<string, number[]>(); // keyword -> movies
+  for (const [id, m] of tmdb) {
+    for (const k of m.keywords) {
+      const name = k.replace(/ \(a\.i\.\)$/, "");
+      const movies = keywords.get(name);
+      if (movies) movies.push(id);
+      else keywords.set(name, [id]);
+    }
+  }
   let next = genome.size + 1, kept = 0;
-  for (const [name, movies] of counts) {
+  for (const name of new Set([...users.keys(), ...keywords.keys()])) {
+    const byUsers = users.get(name) ?? new Map<number, number>(), byTmdb = keywords.get(name) ?? [];
+    const movies = new Set([...byUsers.keys(), ...byTmdb]).size;
     let tagId = genome.get(name);
     if (tagId === undefined) {
-      if (movies.size < minMoviesPerTag) continue;
+      if (movies < minMoviesPerTag) continue;
       tagId = next++;
       db.tag(tagId, name, null);
     }
-    db.tagMovies(tagId, movies.size);
-    for (const [movie, users] of movies) db.userTag(movie, tagId, users);
+    db.tagMovies(tagId, movies);
+    for (const [movie, n] of byUsers) db.userTag(movie, tagId, n);
+    for (const movie of byTmdb) db.keyword(movie, tagId);
     kept++;
   }
-  log.info("user tags", { kept, seen: counts.size });
+  log.info("tags", { kept, users: users.size, tmdb: keywords.size });
 }

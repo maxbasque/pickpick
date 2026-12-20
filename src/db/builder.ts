@@ -44,8 +44,11 @@ export class Builder {
       "INSERT INTO movie (id, title, original_title, year, runtime, rating, votes) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )(m.id, m.title, m.originalTitle, m.year, m.runtime, m.rating, m.votes);
   }
-  link(id: number, mlId: number, tmdbId: number | null) {
-    this.#insert("UPDATE movie SET ml_id = ?, tmdb_id = ? WHERE id = ?")(mlId, tmdbId, id);
+  link(id: number, mlId: number) {
+    this.#insert("UPDATE movie SET ml_id = ? WHERE id = ?")(mlId, id);
+  }
+  describe(id: number, poster: string | null, overview: string) {
+    this.#insert("UPDATE movie SET poster = ?, overview = ? WHERE id = ?")(poster, overview || null, id);
   }
   person(id: number, name: string, weight: number) {
     this.#insert("INSERT INTO person (id, name, weight) VALUES (?, ?, ?)")(id, name, weight);
@@ -78,6 +81,9 @@ export class Builder {
   }
   userTag(movie: number, tag: number, users: number) {
     this.#insert("INSERT INTO user_tag (movie_id, tag_id, users) VALUES (?, ?, ?)")(movie, tag, users);
+  }
+  keyword(movie: number, tag: number) {
+    this.#insert("INSERT OR IGNORE INTO keyword (movie_id, tag_id) VALUES (?, ?)")(movie, tag);
   }
   genome(movie: number, scores: Uint8Array) {
     this.#insert("INSERT INTO genome (movie_id, scores) VALUES (?, ?)")(movie, scores);
