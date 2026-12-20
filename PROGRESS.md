@@ -2,7 +2,7 @@
 
 What has actually been built, decided and checked. Update it at the end of each work session.
 
-**Last updated:** 2026-12-20, after milestone 4 (TMDB).
+**Last updated:** 2026-12-20, after milestone 6 (Letterboxd import).
 
 ## Milestones
 
@@ -11,8 +11,8 @@ What has actually been built, decided and checked. Update it at the end of each 
 3. **Done: engine and terminal version.** `pickpick rec --like "Heat" --vibe melancholic`. Requests take 30-450 ms.
 4. **Done: TMDB.** Posters, summaries, a third genre source, and keywords for recent movies. All 49,489 lookups done; 87 movies unknown to TMDB.
 5. **Done: interface.** Chips and autocomplete, year and runtime filters, Anything / New to me / Rewatch, Seen page, "Don't suggest", Settings with first-run setup and token entry.
-6. **Next: Letterboxd import.** Waiting on a real export ZIP to confirm the CSV columns before writing the parser.
-7. **Later: polish.** Weight tuning from real use, `make install` on the main machine, a tagged `.dmg` release.
+6. **Done: Letterboxd import.** Settings > Letterboxd, or `pickpick import-letterboxd <zip>`. On the real export of 1,009 films: 976 matched by title and year, 31 more found through TMDB (low-vote films, videos and TV movies, which the next catalogue update adds), 2 left to check (a TV miniseries and a film IMDb doesn't list). Re-importing changes nothing.
+7. **Next: polish.** Weight tuning from real use, `make install` on the main machine, a tagged `.dmg` release.
 
 ## Decisions
 
@@ -23,7 +23,10 @@ What has actually been built, decided and checked. Update it at the end of each 
 - **TMDB:** looked up by IMDb id at 35 requests a second (about 25 minutes the first time), kept in its own cache, and renewed before the 6-month limit in its terms. The app shows the attribution and logo its terms require.
 - **No AI or LLM features:** TMDB's terms forbid using its data in AI-based apps. Free-typed requests ("like Heat but sadder") are out unless TMDB is dropped.
 - **Rotten Tomatoes / OMDb:** dropped for now, by choice.
-- **Letterboxd:** its API is closed to personal projects, so the plan is an optional import of the account's data export (Settings > Data). No scraping.
+- **Letterboxd:** its API is closed to personal projects, so the app imports the account's data export (Settings > Data on letterboxd.com). No scraping, no account access. Reads `watched.csv`, `ratings.csv`, `diary.csv` (last watch date) and `likes/films.csv`; never `profile.csv` or reviews. The watchlist isn't used yet.
+- **Matching an import:** title and year in the catalogue (accents, punctuation, spaces and leading articles ignored; one year either side; several hits only if one is 10x better known). The rest are looked up on TMDB, where Letterboxd gets its titles, which gives the IMDb id. What's left is fixed or skipped by hand on the import page. Hand-made matches, skips and TMDB's answers survive re-imports.
+- **Seen movies are always in the catalogue,** whatever their votes, so Letterboxd films under the 1,000-vote floor (or IMDb videos and TV movies) join at the next update.
+- **Seen list and the app:** a re-import rebuilds the rows Letterboxd added. A movie marked in the app keeps its "liked"; Letterboxd only adds a rating and a date to it.
 - **Repo:** private, `maxbasque/pickpick`. CI runs Linux checks on every push; the macOS build runs on `v*` tags or by hand (Actions > build > Run workflow), because Mac minutes cost more.
 
 ## How recommendations work
@@ -37,7 +40,7 @@ What has actually been built, decided and checked. Update it at the end of each 
 
 ## Checks
 
-- `make test`: 39 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks).
+- `make test`: 49 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks, the Letterboxd parser, matching, re-import and fixes, with a fake TMDB).
 - `make check`: type check, lint, formatting.
 - `make golden`: 19 requests against the real catalogue, each with movies that should and shouldn't appear. Run it after touching anything in `data/`. All 19 pass.
 - UI checked with screenshots of the real window, run in a hidden nested KDE session.
@@ -52,7 +55,7 @@ What has actually been built, decided and checked. Update it at the end of each 
 ## Where things live
 
 - **Code:** `~/Projects/pickpick`
-- **Catalogue and seen list:** `~/.local/share/pickpick/` (`movies.db`, `user.db`)
+- **Catalogue and seen list:** `~/.local/share/pickpick/` (`movies.db`, `user.db`; the Letterboxd import lives in `user.db` too)
 - **Downloads and TMDB cache:** `~/.cache/pickpick/`
 - **TMDB token:** `~/.config/pickpick/secrets.yaml`, mode 600, never committed
 - On macOS, all of these go in `~/Library/Application Support/pickpick`, except caches in `~/Library/Caches/pickpick`.

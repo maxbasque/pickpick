@@ -11,6 +11,7 @@ export interface Options {
   dbPath: string;
   minVotes: number;
   tmdb?: { token?: string; cachePath: string };
+  keep?: number[]; // movies to include whatever their votes: the ones seen
   onStage?: (stage: string) => void; // for showing progress
   onReady?: () => void; // a first catalogue is in place, more to come
 }
@@ -64,7 +65,7 @@ export async function ingest(opts: Options) {
   const cache = opts.tmdb && new TmdbCache(opts.tmdb.cachePath);
   try {
     cache?.expire();
-    await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache);
+    await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache, opts.keep);
     if (!cache || !opts.tmdb?.token) return;
     // the catalogue is usable from here on; TMDB's part takes far longer
     opts.onReady?.();
@@ -76,7 +77,7 @@ export async function ingest(opts: Options) {
         );
       },
     });
-    if (fetched > 0) await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache);
+    if (fetched > 0) await build(files, opts.dbPath, opts.minVotes, opts.onStage, cache, opts.keep);
   } finally {
     cache?.close();
   }
@@ -98,12 +99,13 @@ export async function build(
   minVotes: number,
   onStage: (stage: string) => void = () => {},
   cache?: TmdbCache,
+  keep: number[] = [],
 ) {
   const started = Date.now();
   const db = new Builder(dbPath);
   try {
     onStage("Reading movies");
-    const movies = await loadMovies(files, db, minVotes);
+    const movies = await loadMovies(files, db, minVotes, new Set(keep));
     log.info("movies", { count: movies.size });
     const byMl = await loadLinks(files, db, movies);
     const tmdb = new Map([...(cache?.all() ?? [])].filter(([id]) => movies.has(id)));
@@ -132,15 +134,18 @@ interface Kept {
   genres: Partial<Record<Source, string[]>>;
 }
 
-async function loadMovies(files: Files, db: Builder, minVotes: number): Promise<Map<number, Kept>> {
+// loadMovies keeps movies with enough votes, and those in keep however few:
+// for those, video and TV movies count as movies too, as on Letterboxd.
+async function loadMovies(files: Files, db: Builder, minVotes: number, keep: Set<number>): Promise<Map<number, Kept>> {
   const ratings = new Map<number, [rating: number, votes: number]>();
   await eachImdbRow(files.ratings, () => true, (id, f) => {
-    if (+f[2] >= minVotes) ratings.set(id, [+f[1], +f[2]]);
+    if (+f[2] >= minVotes || keep.has(id)) ratings.set(id, [+f[1], +f[2]]);
   });
   const movies = new Map<number, Kept>();
   await eachImdbRow(files.basics, (id) => ratings.has(id), (id, f) => {
     const [, type, title, originalTitle, adult, year, , runtime, genres] = f;
-    if (type !== "movie" || adult === "1") return;
+    if (adult === "1") return;
+    if (type !== "movie" && !(keep.has(id) && (type === "tvMovie" || type === "video"))) return;
     const [rating, votes] = ratings.get(id)!;
     db.movie({ id, title, originalTitle, year: +year || null, runtime: +runtime || null, rating, votes });
     movies.set(id, { votes, genres: { imdb: canonical("imdb", genres.split(",")) } });

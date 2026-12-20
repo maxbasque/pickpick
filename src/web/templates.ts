@@ -1,5 +1,7 @@
 import type { IngestStatus } from "../app.ts";
 import type { Seen } from "../core/types.ts";
+import type { LetterboxdEntry } from "../db/user.ts";
+import { norm, type Summary } from "../import/letterboxd.ts";
 import { imdbId, type Movie } from "../db/catalogue.ts";
 import type { Pick } from "../engine.ts";
 import { html, type Safe } from "./html.ts";
@@ -211,6 +213,7 @@ export interface SettingsView {
   dates: { source: string; at: string }[];
   dismissed: number;
   hasTmdbToken: boolean;
+  letterboxd: Summary | undefined;
 }
 
 export function settingsPage(v: SettingsView): string {
@@ -240,6 +243,7 @@ export function settingsPage(v: SettingsView): string {
         <form id="tmdb"
           class="inline"><input name="token" type="password" aria-label="TMDB token" placeholder="TMDB token" autocomplete="off" required><button type="submit">Save</button></form>
       </section>
+      ${!first && letterboxdSection(v.letterboxd)}
       <section>
         <h2>Data</h2>
         <p
@@ -247,6 +251,145 @@ export function settingsPage(v: SettingsView): string {
         <p
           class="muted">Information courtesy of <a href="https://www.imdb.com" target="_blank" rel="noreferrer">IMDb</a>, used with permission. Tags and moods from <a href="https://grouplens.org/datasets/movielens/" target="_blank" rel="noreferrer">MovieLens</a> by GroupLens. For personal use.</p>
       </section>
+    `,
+  );
+}
+
+function letterboxdSection(s: Summary | undefined): Safe {
+  return html`<section id="letterboxd">
+<h2>Letterboxd</h2>
+<p>Bring in what you've watched, rated and liked. On letterboxd.com, open Settings, then Data, and export your data. Choose that ZIP file here; nothing is sent to Letterboxd.</p>
+${
+    s && s.films > 0 &&
+    html`<p>Last import: ${s.films.toLocaleString("en")} films, ${s.matched.toLocaleString("en")} matched${
+      s.open > 0 && html`, <b>${s.open} to check</b>`
+    }. <a href="/import">See the import</a></p>`
+  }
+<form id="lb" class="inline" method="post" action="/import/letterboxd" enctype="multipart/form-data"><input type="file" name="export" accept=".zip,application/zip" aria-label="Letterboxd export" required><button type="submit">Import</button></form>
+</section>`;
+}
+
+// ---- Letterboxd import --------------------------------------------------------
+
+export interface ImportView {
+  entries: LetterboxdEntry[];
+  movie: (id: number) => Movie | undefined; // undefined: not in the catalogue
+  ingest: IngestStatus;
+  hasTmdbToken: boolean;
+  fix?: { entry: LetterboxdEntry; q: string; movies: Movie[] };
+}
+
+const named = (e: { name: string; year: number | null }) =>
+  html`${e.name}${
+    e.year !== null && html`
+      <span class="year">${e.year}</span>
+    `
+  }`;
+
+export function importPage(v: ImportView): string {
+  const live = v.entries.filter((e) => e.how !== "skipped");
+  const open = live.filter((e) => e.movieId === null);
+  const waiting = live.filter((e) => e.movieId !== null && !v.movie(e.movieId));
+  const matched = live.filter((e) => e.movieId !== null && v.movie(e.movieId));
+  const skipped = v.entries.filter((e) => e.how === "skipped");
+  // a match worth a look: the catalogue calls it something else
+  const unlike = matched.filter((e) => {
+    const m = v.movie(e.movieId!)!;
+    return e.how !== "manual" &&
+      (m.year !== e.year || (norm(m.title) !== norm(e.name) && norm(m.originalTitle) !== norm(e.name)));
+  });
+  const fixLink = (e: LetterboxdEntry, text: string) =>
+    html`<a href="/import?fix=${encodeURIComponent(e.uri)}#fix">${text}</a>`;
+  const button = (action: string, e: LetterboxdEntry, text: string, extra?: Safe) =>
+    html`
+      <form method="post"
+        action="/import/${action}"><input type="hidden" name="uri" value="${e
+          .uri}">${extra}<button type="submit">${text}</button></form>
+    `;
+
+  return page(
+    "settings",
+    "Letterboxd import · PickPick",
+    html`
+      <h1>Letterboxd import</h1>
+      <p>${v.entries.length.toLocaleString("en")} films. <b>${matched.length.toLocaleString(
+        "en",
+      )}</b> are matched and count as seen, with your ratings, likes and last watch dates.</p>
+      ${v.fix && html`<section id="fix"><h2>Which is ${named(v.fix.entry)}?</h2>
+<form class="inline" method="get" action="/import"><input type="hidden" name="fix" value="${v.fix.entry.uri}"><input type="search" name="q" value="${v.fix.q}" aria-label="Title" autofocus><button type="submit">Search</button></form>
+${
+        v.fix.movies.length === 0
+          ? html`<p class="muted">Nothing in the catalogue is called that.</p>`
+          : html`<ul class="rows">${
+            v.fix.movies.map((m) =>
+              html`<li><span class="name">${named({ name: m.title, year: m.year })}${
+                m.originalTitle !== m.title && html`
+                  <span class="muted">${m.originalTitle}</span>
+                `
+              }</span><span class="actions">${
+                button("match", v.fix!.entry, "This one", html`<input type="hidden" name="movie" value="${m.id}">`)
+              }</span></li>`
+            )
+          }</ul>`
+      }
+<p class="muted">Not there? Series, shorts and movies IMDb doesn't list can't be matched. <a href="/import">Cancel</a></p></section>`}
+      ${open.length > 0 && html`
+        <section>
+          <h2>To check</h2>
+          <p class="muted">${v.hasTmdbToken
+            ? "Neither the catalogue nor TMDB"
+            : "The catalogue doesn't"} know these by their Letterboxd title and year.${!v.hasTmdbToken &&
+            " With a TMDB token (Settings), most are found by themselves."}</p>
+          <ul class="rows">${open.map((e) =>
+            html`<li><span class="name">${named(e)}</span><span class="actions">${fixLink(e, "Find")}${
+              button("skip", e, "Skip")
+            }</span></li>`
+          )}</ul>
+        </section>
+      `}
+      ${waiting.length > 0 && html`
+        <section>
+          <h2>Added at the next update</h2>
+          <p
+            class="muted">${waiting
+              .length} are on IMDb with fewer votes than the catalogue's limit, or as videos or TV movies. Updating the catalogue adds them.</p>
+          <div id="ingest" data-after="/import">${ingestPanel(v.ingest, false)}</div>
+          <details>
+            <summary>Show them</summary>
+            <ul class="rows">${waiting.map((e) => html`<li><span class="name">${named(e)}</span></li>`)}</ul>
+          </details>
+        </section>
+      `}
+      ${unlike.length > 0 && html`
+        <section>
+          <h2>Matched under another name</h2>
+          <p
+            class="muted">Most are right: titles differ between countries, and years between festival and release. Fix any that aren't.</p>
+          <details>
+            <summary>Show ${unlike.length}</summary>
+            <ul class="rows">${unlike.map((e) => {
+              const m = v.movie(e.movieId!)!;
+              return html`<li><span class="name">${named(e)} <span class="muted">is</span> ${
+                named({ name: m.title, year: m.year })
+              }</span><span class="actions">${fixLink(e, "Fix")}</span></li>`;
+            })}</ul>
+          </details>
+        </section>
+      `}
+      ${skipped.length > 0 && html`
+        <section>
+          <h2>Skipped</h2>
+          <details>
+            <summary>Show ${skipped.length}</summary>
+            <ul class="rows">${skipped.map((e) =>
+              html`<li><span class="name">${named(e)}</span><span class="actions">${
+                button("reopen", e, "Check again")
+              }</span></li>`
+            )}</ul>
+          </details>
+        </section>
+      `}
+      <p><a href="/settings#letterboxd">Import again</a> after exporting a newer file. Your matches and skips are kept.</p>
     `,
   );
 }

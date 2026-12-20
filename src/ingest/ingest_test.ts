@@ -99,6 +99,54 @@ Deno.test("the sources become a catalogue", async () => {
   c.close();
 });
 
+Deno.test("movies seen stay in the catalogue, however few votes", async () => {
+  const N = "\\N";
+  const files = {
+    ratings: await tsv("k-ratings", [
+      ["tconst", "averageRating", "numVotes"],
+      ["tt0000002", "6.1", "10"],
+      ["tt0000003", "8.0", "50"],
+      ["tt0000004", "5.0", "20"],
+    ]),
+    basics: await tsv("k-basics", [
+      [
+        "tconst",
+        "titleType",
+        "primaryTitle",
+        "originalTitle",
+        "isAdult",
+        "startYear",
+        "endYear",
+        "runtimeMinutes",
+        "genres",
+      ],
+      ["tt0000002", "video", "Sequel 4", "Sequel 4", "0", "2001", N, N, "Horror"],
+      ["tt0000003", "tvSeries", "A Show", "A Show", "0", "2001", N, "50", "Drama"],
+      ["tt0000004", "movie", "Unseen", "Unseen", "0", "2001", N, N, N],
+    ]),
+    crew: await tsv("k-crew", [["tconst", "directors", "writers"]]),
+    principals: await tsv("k-principals", [["tconst", "ordering", "nconst", "category", "job", "characters"]]),
+    names: await tsv("k-names", [[
+      "nconst",
+      "primaryName",
+      "birthYear",
+      "deathYear",
+      "primaryProfession",
+      "knownForTitles",
+    ]]),
+    mlMovies: await csv("k-movies", ["movieId,title,genres"]),
+    mlLinks: await csv("k-links", ["movieId,imdbId,tmdbId"]),
+    mlTags: await csv("k-tags", ["userId,movieId,tag,timestamp"]),
+    genomeTags: await csv("k-genome-tags", ["tagId,tag"]),
+    genomeScores: await csv("k-genome-scores", ["movieId,tagId,relevance"]),
+  };
+  const path = `${dir}/kept.db`;
+  await build(files, path, 1000, undefined, undefined, [2, 3]);
+  const c = new Catalogue(path);
+  assertEquals(c.titles().map((m) => m.title), ["Sequel 4"]); // a series is still no movie
+  c.close();
+});
+
 Deno.test("a failed build leaves the current catalogue alone", async () => {
   const path = `${dir}/keep.db`;
   Deno.writeTextFileSync(path, "current");

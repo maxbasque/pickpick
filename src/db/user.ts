@@ -2,6 +2,25 @@ import { DatabaseSync } from "node:sqlite";
 import { dirname } from "@std/path";
 import type { Seen } from "../core/types.ts";
 
+// A film from a Letterboxd export. Ratings are Letterboxd's, out of 5.
+export interface LetterboxdFilm {
+  uri: string;
+  name: string;
+  year: number | null;
+  rating: number | null;
+  liked: boolean;
+  lastWatched: string | null;
+}
+
+// How a film was matched: auto (title and year), tmdb, by hand (manual), not
+// yet (open), or never (skipped).
+export type How = "auto" | "tmdb" | "manual" | "open" | "skipped";
+
+export interface LetterboxdEntry extends LetterboxdFilm {
+  movieId: number | null; // may not be in the catalogue yet
+  how: How;
+}
+
 // UserData is what the user told us: movies seen, and ones never to suggest.
 // It lives apart from the catalogue, which the ingest replaces wholesale.
 export class UserData {
@@ -21,6 +40,16 @@ export class UserData {
         source       TEXT NOT NULL CHECK (source IN ('manual', 'letterboxd'))
       ) STRICT;
       CREATE TABLE IF NOT EXISTS dismissed (movie_id INTEGER PRIMARY KEY, at TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS letterboxd (
+        uri          TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        year         INTEGER,
+        rating       REAL,
+        liked        INTEGER NOT NULL,
+        last_watched TEXT,
+        movie_id     INTEGER,
+        how          TEXT NOT NULL CHECK (how IN ('auto', 'tmdb', 'manual', 'open', 'skipped'))
+      ) STRICT;
     `);
   }
 
@@ -54,6 +83,66 @@ export class UserData {
   }
   restoreDismissed() {
     this.#db.exec("DELETE FROM dismissed");
+  }
+
+  // ---- Letterboxd ----
+
+  letterboxd(): LetterboxdEntry[] {
+    return this.#db.prepare("SELECT * FROM letterboxd ORDER BY name, year").all().map((r) => ({
+      uri: r.uri as string,
+      name: r.name as string,
+      year: r.year as number | null,
+      rating: r.rating as number | null,
+      liked: r.liked === 1,
+      lastWatched: r.last_watched as string | null,
+      movieId: r.movie_id as number | null,
+      how: r.how as How,
+    }));
+  }
+
+  // saveLetterboxd replaces the last import and what it said was seen.
+  saveLetterboxd(entries: LetterboxdEntry[]) {
+    this.#write(() => {
+      this.#db.exec("DELETE FROM letterboxd");
+      const add = this.#db.prepare(
+        `INSERT OR REPLACE INTO letterboxd (uri, name, year, rating, liked, last_watched, movie_id, how)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const e of entries) {
+        add.run(e.uri, e.name, e.year, e.rating, e.liked ? 1 : 0, e.lastWatched, e.movieId, e.how);
+      }
+    });
+  }
+
+  // matchLetterboxd sets a film's movie by hand; skipped and open take it away.
+  matchLetterboxd(uri: string, movieId: number | null, how: "manual" | "skipped" | "open") {
+    this.#write(() => {
+      this.#db.prepare("UPDATE letterboxd SET movie_id = ?, how = ? WHERE uri = ?").run(movieId, how, uri);
+    });
+  }
+
+  // #write runs a change to the import and then brings the seen list in line:
+  // Letterboxd's rows are rebuilt; on rows marked in the app, Letterboxd only
+  // adds a rating and a date.
+  #write(change: () => void) {
+    this.#db.exec("BEGIN");
+    try {
+      change();
+      this.#db.exec(`
+        DELETE FROM seen WHERE source = 'letterboxd';
+        INSERT INTO seen (movie_id, liked, rating, last_watched, source)
+          SELECT movie_id, max(liked), max(rating) * 2, max(last_watched), 'letterboxd'
+          FROM letterboxd WHERE movie_id IS NOT NULL AND how != 'skipped' GROUP BY movie_id
+          ON CONFLICT (movie_id) DO UPDATE SET
+            rating = coalesce(excluded.rating, seen.rating),
+            last_watched = max(coalesce(seen.last_watched, ''), coalesce(excluded.last_watched, ''));
+        UPDATE seen SET last_watched = NULL WHERE last_watched = '';
+      `);
+      this.#db.exec("COMMIT");
+    } catch (err) {
+      this.#db.exec("ROLLBACK");
+      throw err;
+    }
   }
 
   close() {

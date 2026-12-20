@@ -5,6 +5,7 @@ import { Engine } from "./engine.ts";
 import { log } from "./log.ts";
 import { MAX_AGE_DAYS } from "./ingest/tmdb.ts";
 import { cacheDir, dataDir } from "./paths.ts";
+import { importLetterboxd, summarize, type Summary } from "./import/letterboxd.ts";
 import { readSecrets, secretsPath, writeTmdbToken } from "./secrets.ts";
 
 // Quark's uses 7373; this sits beside it.
@@ -72,6 +73,7 @@ export class App {
       dbPath: this.paths.catalogue,
       minVotes,
       tmdb: { token: readSecrets(this.paths.secrets).tmdbToken, cachePath: this.paths.tmdb },
+      keep: [...this.user.seen().keys()],
     });
   }
 
@@ -80,6 +82,22 @@ export class App {
   refreshIfStale() {
     const tmdb = this.engine?.catalogue.sourceDates().find((d) => d.source === "tmdb");
     if (tmdb && Date.now() - Date.parse(tmdb.at) > MAX_AGE_DAYS * 864e5) this.startIngest();
+  }
+
+  // importLetterboxd reads a Letterboxd export into the seen list.
+  async importLetterboxd(zip: Uint8Array): Promise<Summary> {
+    const engine = this.engine;
+    if (!engine) throw new Error("Build the movie catalogue first.");
+    const token = readSecrets(this.paths.secrets).tmdbToken;
+    return await importLetterboxd(zip, {
+      user: this.user,
+      movies: engine.catalogue.titles(),
+      tmdb: token ? { token } : undefined,
+    });
+  }
+  letterboxdSummary(): Summary | undefined {
+    const engine = this.engine;
+    return engine && summarize(this.user, new Set(engine.catalogue.titles().map((m) => m.id)));
   }
 
   get hasTmdbToken(): boolean {

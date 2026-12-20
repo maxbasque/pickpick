@@ -97,6 +97,12 @@ export class Catalogue {
       "SELECT id, title, original_title AS originalTitle, year FROM movie WHERE id = ?",
     ).get(id) as unknown as Movie | undefined;
   }
+  // titles lists every movie, for matching imported lists.
+  titles(): { id: number; title: string; originalTitle: string; year: number | null; votes: number }[] {
+    return this.db.prepare("SELECT id, title, original_title AS originalTitle, year, votes FROM movie").all() as // deno-lint-ignore no-explicit-any
+    any[];
+  }
+
   person(id: number): Person | undefined {
     return this.db.prepare("SELECT id, name FROM person WHERE id = ?").get(id) as unknown as Person | undefined;
   }

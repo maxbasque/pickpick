@@ -2,11 +2,21 @@ import { extname, fromFileUrl, join, relative } from "@std/path";
 import type { App } from "../app.ts";
 import { log } from "../log.ts";
 import { asksSomething, readRequest, suggest } from "./query.ts";
-import { findPage, ingestPanel, panel, seenList, seenPage, type SeenView, settingsPage } from "./templates.ts";
+import {
+  findPage,
+  importPage,
+  ingestPanel,
+  panel,
+  seenList,
+  seenPage,
+  type SeenView,
+  settingsPage,
+} from "./templates.ts";
 
 type Handler = (req: Request) => Response | Promise<Response>;
 
 const SEEN_PAGE = 60;
+const MAX_UPLOAD = 50e6; // a Letterboxd export with years of diary is well under 1 MB
 
 // routes is the whole app. It has no login: it is only safe because nothing
 // but this user's machine can reach it, so state-changing requests from other
@@ -29,6 +39,7 @@ export function routes(app: App): Handler {
         dates: engine?.catalogue.sourceDates() ?? [],
         dismissed: app.user.dismissed().length,
         hasTmdbToken: app.hasTmdbToken,
+        letterboxd: app.letterboxdSummary(),
       }));
     }
     if (pathname === "/ingest") return page(ingestPanel(app.ingest, !engine).value);
@@ -44,6 +55,19 @@ export function routes(app: App): Handler {
       return Response.json(suggest((params.get("q") ?? "").slice(0, 100), engine), {
         headers: { "Cache-Control": "no-store" },
       });
+    }
+    if (pathname === "/import") {
+      const entries = app.user.letterboxd();
+      if (entries.length === 0) return see("/settings#letterboxd");
+      const fixing = entries.find((e) => e.uri === params.get("fix"));
+      const q = (params.get("q") ?? fixing?.name ?? "").trim().slice(0, 100);
+      return page(importPage({
+        entries,
+        movie: (id) => engine.catalogue.movie(id),
+        ingest: app.ingest,
+        hasTmdbToken: app.hasTmdbToken,
+        fix: fixing && { entry: fixing, q, movies: q ? engine.catalogue.search(q, 12) : [] },
+      }));
     }
     if (pathname === "/seen" || pathname === "/seen/list") {
       const q = (params.get("q") ?? "").trim().slice(0, 100);
@@ -76,6 +100,30 @@ export function routes(app: App): Handler {
       }
       app.startIngest();
       return done();
+    }
+    if (pathname === "/import/letterboxd") {
+      if (Number(req.headers.get("content-length") ?? 0) > MAX_UPLOAD) return httpError("that file is too big", 413);
+      const file = (await req.formData()).get("export");
+      if (!(file instanceof File)) return httpError("choose your Letterboxd export first", 400);
+      try {
+        await app.importLetterboxd(new Uint8Array(await file.arrayBuffer()));
+      } catch (err) {
+        return httpError(err instanceof Error ? err.message : String(err), 400);
+      }
+      return see("/import");
+    }
+    // /import/match, skip or reopen: a decision about one imported film
+    const fix = /^\/import\/(match|skip|reopen)$/.exec(pathname);
+    if (fix) {
+      const form = await req.formData();
+      const uri = String(form.get("uri") ?? "");
+      if (!app.user.letterboxd().some((e) => e.uri === uri)) return httpError("no such film in the import", 404);
+      if (fix[1] === "match") {
+        const id = Number(form.get("movie"));
+        if (!Number.isInteger(id) || !app.engine?.catalogue.movie(id)) return httpError("no such movie", 404);
+        app.user.matchLetterboxd(uri, id, "manual");
+      } else app.user.matchLetterboxd(uri, null, fix[1] === "skip" ? "skipped" : "open");
+      return see("/import");
     }
     if (pathname === "/restore") {
       app.user.restoreDismissed();
@@ -150,6 +198,11 @@ function page(body: string): Response {
       "Cache-Control": "no-store",
     },
   });
+}
+
+// see sends the browser on to another page, as after a form is posted.
+function see(location: string): Response {
+  return new Response(null, { status: 303, headers: { Location: location } });
 }
 
 function httpError(msg: string, status: number): Response {

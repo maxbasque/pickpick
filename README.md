@@ -2,7 +2,7 @@
 
 Recommends a few movies from whatever you give it: people, genres, a similar movie, a vibe. A local desktop app for Linux and macOS, in TypeScript on Deno, with server-rendered HTML in a native WebKit window.
 
-**Status:** finds movies by similar movie, person, genre, vibe, year and runtime, with posters and summaries from TMDB, and keeps a list of what you've seen. Still to come: a Letterboxd import. Rotten Tomatoes scores are on hold.
+**Status:** finds movies by similar movie, person, genre, vibe, year and runtime, with posters and summaries from TMDB, and keeps a list of what you've seen. It can import your Letterboxd history (Settings, or `pickpick import-letterboxd export.zip`). Rotten Tomatoes scores are on hold.
 
 ```bash
 make install   # Linux: binary in ~/.local/bin plus an app menu entry

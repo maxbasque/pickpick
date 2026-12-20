@@ -5,16 +5,18 @@
 //   pickpick serve [--port N]     just the server, for development and CI
 //   pickpick rec --like "Heat"    recommendations in the terminal
 //   pickpick ingest               download the sources and build the catalogue
+//   pickpick import-letterboxd Z  read a Letterboxd export into the seen list
 
 import { parseArgs } from "@std/cli/parse-args";
-import { cataloguePath, openApp, PREFERRED_PORT, rawDir, tmdbPath } from "../src/app.ts";
+import { cataloguePath, openApp, PREFERRED_PORT, rawDir, tmdbPath, userPath } from "../src/app.ts";
 import { readSecrets } from "../src/secrets.ts";
 
 const usage = `usage:
   pickpick                    open the app window
   pickpick serve [--port N]   run only the server (default port ${PREFERRED_PORT})
   pickpick rec [options]          recommendations in the terminal (rec --help)
-  pickpick ingest [--min-votes N] download the sources and build the movie catalogue (default 1000 votes)`;
+  pickpick ingest [--min-votes N] download the sources and build the movie catalogue (default 1000 votes)
+  pickpick import-letterboxd ZIP  read a Letterboxd data export into the seen list`;
 
 async function runServer(argv: string[]) {
   const { serve } = await import("../src/web/server.ts");
@@ -36,8 +38,13 @@ async function runIngest(argv: string[]) {
   const args = parseArgs(argv, { string: ["min-votes"], default: { "min-votes": "1000" } });
   const minVotes = Number(args["min-votes"]);
   if (!Number.isInteger(minVotes) || minVotes < 0) throw new Error("--min-votes: want a whole number");
+  const { UserData } = await import("../src/db/user.ts");
+  const user = new UserData(userPath());
+  const keep = [...user.seen().keys()];
+  user.close();
   let last = "";
   await ingest({
+    keep,
     rawDir: rawDir(),
     dbPath: cataloguePath(),
     minVotes,
@@ -48,6 +55,20 @@ async function runIngest(argv: string[]) {
       last = step;
     },
   });
+}
+
+async function runImport(argv: string[]) {
+  if (argv.length !== 1) throw new Error("usage: pickpick import-letterboxd <export.zip>");
+  const app = openApp();
+  try {
+    const s = await app.importLetterboxd(Deno.readFileSync(argv[0]));
+    console.log(
+      `${s.films} films: ${s.matched} matched, ${s.waiting} added at the next catalogue update ` +
+        `(pickpick ingest), ${s.open} to check in the app (Settings), ${s.skipped} skipped.`,
+    );
+  } finally {
+    app.close();
+  }
 }
 
 async function runRec(argv: string[]) {
@@ -90,6 +111,8 @@ if (import.meta.main) {
       await runRec(rest);
     } else if (cmd === "ingest") {
       await runIngest(rest);
+    } else if (cmd === "import-letterboxd") {
+      await runImport(rest);
     } else {
       console.error(usage);
       Deno.exit(cmd === "help" || cmd === "--help" ? 0 : 2);

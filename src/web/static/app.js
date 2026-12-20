@@ -176,6 +176,13 @@ document.addEventListener("click", async (e) => {
   else if (params.get("mode") === "new") refresh();
 });
 
+// the import can take a few seconds while TMDB is asked about stragglers
+$("#lb")?.addEventListener("submit", (e) => {
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  button.textContent = "Importing…";
+});
+
 $("#seen-search")?.addEventListener("input", later(120, (e) => {
   const q = e.target.value.trim();
   swap("#seen-list", "/seen/list" + (q ? "?" + new URLSearchParams({ q }) : ""));
@@ -202,7 +209,7 @@ if (ingest) {
     while (ingest.querySelector("[data-running]")) {
       await new Promise((r) => setTimeout(r, 1000));
       await swap("#ingest", "/ingest");
-      if (!ingest.querySelector("[data-running], .error")) location.href = "/";
+      if (!ingest.querySelector("[data-running], .error")) location.href = ingest.dataset.after ?? "/";
     }
   };
   ingest.addEventListener("click", async (e) => {
@@ -212,7 +219,7 @@ if (ingest) {
     watch();
   });
   watch();
-  $("#tmdb").addEventListener("submit", async (e) => {
+  $("#tmdb")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
       await request("/tmdb", { method: "POST", body: new URLSearchParams(new FormData(e.target)) });

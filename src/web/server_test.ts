@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import { App } from "../app.ts";
 import { fixture } from "../testutil.ts";
 import { routes } from "./server.ts";
+import { exportFiles, zipOf } from "../import/letterboxd_test.ts";
 
 const dir = Deno.makeTempDirSync();
 const off = { tmdb: `${dir}/tmdb.db`, secrets: `${dir}/secrets.yaml` };
@@ -92,4 +93,40 @@ Deno.test("other sites can't reach it", async () => {
   const open = (url: string) =>
     handler(new Request(base + "/open", { method: "POST", body: new URLSearchParams({ url }) }));
   assertEquals((await open("file:///etc/passwd")).status, 400);
+});
+
+Deno.test("a Letterboxd export can be imported and fixed by hand", async () => {
+  // an earlier test saved a token: no asking the real TMDB from here
+  try {
+    Deno.removeSync(off.secrets);
+  } catch { /* no token */ }
+  assertEquals((await get("/import")).headers.get("location"), "/settings#letterboxd");
+  assertStringIncludes(await text("/settings"), 'action="/import/letterboxd"');
+  const form = new FormData();
+  form.set("export", new File([await zipOf(exportFiles)], "letterboxd.zip"));
+  const send = (path: string, body: FormData | URLSearchParams) =>
+    handler(new Request(base + path, { method: "POST", body, headers: { "sec-fetch-site": "same-origin" } }));
+  const resp = await send("/import/letterboxd", form);
+  assertEquals([resp.status, resp.headers.get("location")], [303, "/import"]);
+  let body = await text("/import");
+  for (const s of ["<b>2</b> are matched", "To check", "Alien, Director", "Nowhere"]) assertStringIncludes(body, s);
+
+  const c = "https://boxd.it/c";
+  assertStringIncludes(await text("/import?q=alien&fix=" + encodeURIComponent(c)), "This one");
+  assertEquals((await send("/import/match", new URLSearchParams({ uri: c, movie: "78748" }))).status, 303);
+  assertEquals((await send("/import/match", new URLSearchParams({ uri: c, movie: "1" }))).status, 404);
+  assertEquals((await send("/import/skip", new URLSearchParams({ uri: "nope" }))).status, 404);
+  assertEquals((await send("/import/skip", new URLSearchParams({ uri: "https://boxd.it/e" }))).status, 303);
+  body = await text("/import");
+  for (const s of ["<b>3</b> are matched", "Skipped", "Check again"]) assertStringIncludes(body, s);
+  assert(app.user.seen().has(78748));
+  // another site can't import into the seen list
+  const evil = await handler(
+    new Request(base + "/import/letterboxd", {
+      method: "POST",
+      body: form,
+      headers: { "sec-fetch-site": "cross-site" },
+    }),
+  );
+  assertEquals(evil.status, 403);
 });
