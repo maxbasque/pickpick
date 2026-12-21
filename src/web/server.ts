@@ -129,12 +129,13 @@ export function routes(app: App): Handler {
       app.user.restoreDismissed();
       return done();
     }
-    // /movie/<id>/seen, liked, unseen or dismiss
-    const m = /^\/movie\/(\d{1,10})\/(seen|liked|unseen|dismiss)$/.exec(pathname);
+    // /movie/<id>/seen, liked, unseen, dismiss or undismiss
+    const m = /^\/movie\/(\d{1,10})\/(seen|liked|unseen|dismiss|undismiss)$/.exec(pathname);
     if (!m) return httpError("not found", 404);
     const id = Number(m[1]);
     if (!app.engine?.catalogue.movie(id)) return httpError("no such movie", 404);
     if (m[2] === "dismiss") app.user.dismiss(id);
+    else if (m[2] === "undismiss") app.user.undismiss(id);
     else if (m[2] === "unseen") app.user.unmarkSeen(id);
     else app.user.markSeen(id, m[2] === "liked");
     return done();

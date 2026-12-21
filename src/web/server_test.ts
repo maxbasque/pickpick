@@ -27,7 +27,7 @@ Deno.test("the request in the URL becomes chips and picks", async () => {
 
 Deno.test("nonsense in the URL is ignored", async () => {
   assertStringIncludes(await text("/?like=abc&like=99&with=-1&genre=Nope&vibe=zzz&from=19x&mode=??"), "For example");
-  assertStringIncludes(await text("/?from=2050"), "Nothing fits");
+  assertStringIncludes(await text("/?from=2050"), "nothing fits");
 });
 
 Deno.test("suggestions cover every kind", async () => {
@@ -132,7 +132,7 @@ Deno.test("a Letterboxd export can be imported and fixed by hand", async () => {
 });
 
 Deno.test("picks come ten at a time, up to fifty", async () => {
-  const count = (body: string) => body.split('class="pick"').length - 1;
+  const count = (body: string) => body.split('<article class="pick').length - 1;
   const first = await text("/panel?genre=Crime");
   assertEquals(count(first), 4); // the fixture has only four crime movies
   assert(!first.includes("more-picks"));
@@ -140,4 +140,21 @@ Deno.test("picks come ten at a time, up to fifty", async () => {
   const { readRequest } = await import("./query.ts");
   const q = (s: string) => readRequest(new URLSearchParams(s), engine).query.count;
   assertEquals([q(""), q("n=20"), q("n=3"), q("n=999"), q("n=x")], [10, 20, 10, 50, 10]);
+});
+
+Deno.test("a card's words add themselves to the request", async () => {
+  const body = await text(`/panel?like=${HEAT}`);
+  assertStringIncludes(body, `data-add="like"`);
+  assertStringIncludes(body, `data-add="vibe"`);
+  assertStringIncludes(body, `<meter min="0" max="1"`);
+  // what's asked already is shown, not offered again
+  const crime = await text("/panel?genre=Crime");
+  assert(/<span class="tag asked"\s*>Crime<\/span>/.test(crime));
+});
+
+Deno.test("a dismissed movie can come back", async () => {
+  assertEquals(await post(`/movie/${HEAT}/dismiss`), 204);
+  assert(app.user.dismissed().includes(HEAT));
+  assertEquals(await post(`/movie/${HEAT}/undismiss`), 204);
+  assert(!app.user.dismissed().includes(HEAT));
 });

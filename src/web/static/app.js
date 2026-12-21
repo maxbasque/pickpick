@@ -20,18 +20,80 @@ function later(ms, fn) {
   };
 }
 
+// posters fade in once they've arrived, rather than popping in line by line
+function settle(root) {
+  for (const img of root.querySelectorAll("img.poster")) {
+    if (img.complete) continue;
+    img.classList.add("waiting");
+    const done = () => img.classList.remove("waiting");
+    img.addEventListener("load", done, { once: true });
+    img.addEventListener("error", done, { once: true });
+  }
+}
+settle(document);
+
+// ghosts stand in for picks while the first ones load
+const ghosts = () => '<div class="ghost" aria-hidden="true"><i></i><div><b></b><b></b><b></b></div></div>'.repeat(3);
+
 // swap puts the server's HTML in target; a newer call cancels an older one.
+// If it takes a moment, the page says it's working on it.
 const inflight = new Map();
 async function swap(target, url) {
   inflight.get(target)?.abort();
   const ctl = new AbortController();
   inflight.set(target, ctl);
+  const el = $(target);
+  const slow = setTimeout(() => {
+    if (target !== "#panel") return;
+    document.body.classList.add("busy");
+    if (!el.querySelector(".pick, .ghost")) el.insertAdjacentHTML("beforeend", ghosts());
+  }, 150);
   try {
-    $(target).innerHTML = await (await request(url, { signal: ctl.signal })).text();
+    const text = await (await request(url, { signal: ctl.signal })).text();
+    // only the picks that weren't there already make an entrance
+    const before = new Set([...el.querySelectorAll(".pick")].map((p) => p.dataset.id));
+    el.innerHTML = text;
+    for (const p of el.querySelectorAll(".pick.fresh")) if (before.has(p.dataset.id)) p.classList.remove("fresh");
+    settle(el);
     say("");
   } catch (err) {
     if (err.name !== "AbortError") say("That didn't work: " + err.message);
+    el.querySelectorAll(".ghost").forEach((g) => g.remove());
+  } finally {
+    if (inflight.get(target) === ctl) {
+      clearTimeout(slow);
+      document.body.classList.remove("busy");
+    }
   }
+}
+
+// toast says what just happened, with a way to take it back
+let toastTimer;
+function toast(text, undo) {
+  const t = $("#toast");
+  t.hidden = true;
+  t.querySelector("span").textContent = text;
+  t.querySelector("button").onclick = async () => {
+    t.hidden = true;
+    try {
+      await undo();
+    } catch (err) {
+      say("That didn't work: " + err.message);
+    }
+  };
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 6000);
+}
+
+// leave folds a card away, then lets the list close over it
+function leave(item) {
+  return new Promise((resolve) => {
+    item.style.maxHeight = item.offsetHeight + "px";
+    item.classList.add("leaving");
+    item.addEventListener("animationend", resolve, { once: true });
+    setTimeout(resolve, 600);
+  });
 }
 
 // ---- finding a movie ----------------------------------------------------------
@@ -145,6 +207,13 @@ if (ask) {
       params.set("n", more.dataset.n);
       return refresh(true);
     }
+    // a word on a card: add it to the request and go back up to see the new picks
+    const tag = e.target.closest("[data-add]");
+    if (tag) {
+      if (!params.getAll(tag.dataset.add).includes(tag.dataset.value)) params.append(tag.dataset.add, tag.dataset.value);
+      scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      return refresh();
+    }
     const chip = e.target.closest(".chip");
     if (!chip) return;
     params.delete(chip.dataset.kind, chip.dataset.value);
@@ -175,14 +244,30 @@ document.addEventListener("click", async (e) => {
   } catch (err) {
     return say("That didn't work: " + err.message);
   }
-  if (action === "dismiss") return refresh();
+  const title = item.querySelector("h2 a")?.textContent ?? "That one";
+  const onPicks = item.closest("#panel");
+  if (action === "dismiss") {
+    if (onPicks) await leave(item);
+    refresh(true);
+    return toast(`${title} won't be suggested again.`, async () => {
+      await post(`/movie/${item.dataset.id}/undismiss`);
+      await refresh(true);
+    });
+  }
   const seen = action !== "unseen";
   item.querySelector("[data-do=seen]").setAttribute("aria-pressed", String(seen));
   item.querySelector("[data-do=liked]").setAttribute("aria-pressed", String(action === "liked"));
   const count = $("#seen-count");
   if (count) count.textContent = Number(count.textContent) + Number(seen) - Number(wasSeen);
   // under "New to me", a movie you've seen makes room for another
-  else if (params.get("mode") === "new") refresh();
+  else if (onPicks && params.get("mode") === "new" && seen && !wasSeen) {
+    await leave(item);
+    refresh(true);
+    toast(`${title} is marked as seen.`, async () => {
+      await post(`/movie/${item.dataset.id}/unseen`);
+      await refresh(true);
+    });
+  }
 });
 
 // the import can take a few seconds while TMDB is asked about stragglers

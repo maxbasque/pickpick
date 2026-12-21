@@ -81,6 +81,9 @@ export class UserData {
     this.#db.prepare("INSERT OR IGNORE INTO dismissed (movie_id, at) VALUES (?, ?)")
       .run(movie, new Date().toISOString());
   }
+  undismiss(movie: number) {
+    this.#db.prepare("DELETE FROM dismissed WHERE movie_id = ?").run(movie);
+  }
   restoreDismissed() {
     this.#db.exec("DELETE FROM dismissed");
   }

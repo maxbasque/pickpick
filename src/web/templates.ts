@@ -28,7 +28,7 @@ function page(tab: Tab, title: string, body: Safe): string {
         <script src="/static/app.js" type="module"></script>
       </head>
       <body>
-        <header><span class="brand">PickPick</span>
+        <header><a class="brand" href="/"><img src="/static/icon.svg" alt="" width="26" height="26">PickPick</a>
     <nav>${link("pick", "/", "Find a movie")}${link("seen", "/seen", "Seen")}${link(
       "settings",
       "/settings",
@@ -36,6 +36,7 @@ function page(tab: Tab, title: string, body: Safe): string {
     )}</nav></header>
         <main>${body}</main>
         <p id="status" role="status"></p>
+        <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
       </body>
     </html>
   `.value;
@@ -84,11 +85,28 @@ export function findPage(r: Request, picks: Pick[], examples: { href: string; te
           q.maxRuntime,
           "max",
         )}</span>
+        <span id="rewind" aria-hidden="true">${reels}<span>Rewinding…</span></span>
       </form>
       <div id="panel">${panel(r, picks, examples)}</div>
     `,
   );
 }
+
+// two tape reels, spun while picks load
+const reels = html`
+  <svg viewBox="0 0 64 24" width="64"
+    height="24">${[12, 52].map((x) =>
+      html`
+        <g transform="translate(${x} 12)">
+          <g class="reel"><circle r="10"/><circle class="hub" r="3.5"/>${[0, 120, 240].map((a) =>
+            html`
+              <rect class="spoke" x="-1.2" y="-9" width="2.4" height="4.5" transform="rotate(${a})" />
+            `
+          )}</g>
+        </g>
+      `
+    )}<rect class="tape" x="12" y="20" width="40" height="2"/></svg>
+`;
 
 const chipText: Record<Chip["kind"], string> = { like: "like ", with: "with ", genre: "", vibe: "" };
 
@@ -113,7 +131,11 @@ export function panel(r: Request, picks: Pick[], examples: { href: string; text:
   const more = picks.length === r.query.count && r.query.count < MAX_PICKS &&
     html`<button type="button" id="more-picks" data-n="${r.query.count + PICKS}">Show ${PICKS} more</button>`;
   return html`${chips}${
-    !asksSomething(r) ? intro(examples) : picks.length === 0 ? nothing(r) : html`${picks.map(card)}${more}`
+    !asksSomething(r)
+      ? intro(examples)
+      : picks.length === 0
+      ? nothing(r)
+      : html`${picks.map((p, i) => card(p, r, i >= r.query.count - PICKS))}${more}`
   }`;
 }
 
@@ -126,39 +148,91 @@ function nothing(r: Request): Safe {
   if (r.query.mode === "rewatch") {
     return html`<p class="muted">No movie you've seen fits. <a href="/seen">Mark more as seen</a>, or remove something above.</p>`;
   }
-  return html`<p class="muted">Nothing fits all of that. Try removing something above.</p>`;
+  return html`<p class="muted">Be kind, rewind: nothing fits all of that. Try removing something above.</p>`;
 }
 
 const sourceNames: Record<string, string> = { imdb: "IMDb", movielens: "MovieLens", tmdb: "TMDB" };
 
 const POSTERS = "https://image.tmdb.org/t/p/w342";
 
-function card(p: Pick): Safe {
-  const sure = p.genres.filter((g) => g.confidence === 1).map((g) => g.name);
-  const disputed = p.genres.filter((g) => g.confidence < 1)
-    .map((g) => `${g.name} (${g.sources.map((s) => sourceNames[s]).join(" and ")} only)`);
+// what each part of the score is called, in the order they're shown
+const scoreNames: [keyof Pick["scores"], string][] = [
+  ["similar", "Like your movies"],
+  ["vibe", "Vibe"],
+  ["genre", "Genre"],
+  ["rewatch", "Worth a rewatch"],
+  ["quality", "Well liked"],
+];
+
+function card(p: Pick, r: Request, fresh: boolean): Safe {
+  const asked = (kind: Chip["kind"], value: string) => r.chips.some((c) => c.kind === kind && c.value === value);
+  // a word from the card that adds itself to the request, unless it's already there
+  const add = (kind: Chip["kind"], value: string, text: string, note?: string) =>
+    asked(kind, value)
+      ? html`
+        <span class="tag asked" ${note && html`
+          title="${note}"
+        `}>${text}</span>
+      `
+      : html`
+        <button type="button" class="tag" data-add="${kind}" data-value="${value}" ${note && html`
+          title="${note}"
+        `}
+          aria-label="Add ${text}">${text}</button>
+      `;
+  const genres = p.genres.map((g) =>
+    g.confidence === 1
+      ? add("genre", g.name, g.name)
+      : html`<span class="disputed">${
+        add("genre", g.name, g.name, `Only ${g.sources.map((s) => sourceNames[s]).join(" and ")} call it that`)
+      }</span>`
+  );
   const match = Math.round(p.scores.total * 100);
+  const parts = scoreNames.filter(([k]) => p.scores[k] !== undefined);
+  const line = (label: string, tags: Safe[]) =>
+    tags.length > 0 && html`<p class="tags"><span class="why">${label}</span> ${tags}</p>`;
   // the poster repeats the title, so it's decoration to a screen reader
-  return html`<article class="pick" data-id="${p.id}">
-${p.poster && html`<img class="poster" src="${POSTERS + p.poster}" alt="" width="132" height="198" loading="lazy">`}
+  return html`<article class="pick${fresh && " fresh"}" data-id="${p.id}">
+${
+    p.poster
+      ? html`<img class="poster" src="${POSTERS + p.poster}" alt="" width="132" height="198" loading="lazy">`
+      : html`
+        <div class="poster blank"
+          aria-hidden="true"><span class="stripes"></span><span class="label">${p
+            .title}</span><span class="label-year">${p.year}</span></div>
+      `
+  }
 <div class="about">
 <h2><a href="https://www.imdb.com/title/${
     imdbId(p.id)
   }/" target="_blank" rel="noreferrer">${p.title}</a> <span class="year">${p.year}</span></h2>
-<p class="facts"><span class="match">${match}% match</span><span>IMDb ${p.rating.toFixed(1)}</span>${
-    p.runtime && html`<span>${p.runtime} min</span>`
-  }${p.originalTitle !== p.title && html`<span>${p.originalTitle}</span>`}</p>
-${p.overview && html`<p class="overview">${p.overview}</p>`}
-<p class="genres">${sure.join(", ")}${
-    disputed.length > 0 && html`
-      <span class="muted">${(sure.length > 0 ? "· " : "") + disputed.join(", ")}</span>
-    `
+<details class="score"><summary><meter min="0" max="1" value="${
+    p.scores.total.toFixed(3)
+  }"></meter><span class="match">${match}% match</span></summary>
+<dl>${
+    parts.map(([k, label]) =>
+      html`
+        <div>
+          <dt>${label}</dt>
+          <dd><meter min="0" max="1" value="${p.scores[k]!.toFixed(3)}"></meter><span>${Math.round(
+            p.scores[k]! * 100,
+          )}</span></dd>
+        </div>
+      `
+    )
+  }</dl></details>
+<p class="facts"><span>IMDb ${p.rating.toFixed(1)}</span>${p.runtime && html`<span>${p.runtime} min</span>`}${
+    p.originalTitle !== p.title && html`<span>${p.originalTitle}</span>`
   }</p>
-${p.people.length > 0 && html`<p>${p.people.map((x) => `${x.name} (${x.roles.join(", ")})`).join(", ")}</p>`}
-${p.vibe.length > 0 && html`<p><span class="why">Vibe</span> ${p.vibe.join(", ")}</p>`}
-${p.shared.length > 0 && html`<p><span class="why">In common</span> ${p.shared.join(", ")}</p>`}
+${p.overview && html`<p class="overview">${p.overview}</p>`}
+${line("Genre", genres)}
+${line("With", p.people.map((x) => add("with", String(x.id), `${x.name} (${x.roles.join(", ")})`)))}
+${line("Vibe", p.vibe.map((t) => add("vibe", t, t)))}
+${line("In common", p.shared.map((t) => add("vibe", t, t)))}
 ${p.lessCertain && html`<p class="muted">Less certain: few people have described this one.</p>`}
-<div class="actions">${seenButtons(p.seen)}<button type="button" data-do="dismiss">Don't suggest</button></div>
+<div class="actions"><button type="button" class="tag more-like" data-add="like" data-value="${p.id}">More like this</button>${
+    seenButtons(p.seen)
+  }<button type="button" data-do="dismiss">Don't suggest</button></div>
 </div></article>`;
 }
 
