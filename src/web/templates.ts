@@ -38,6 +38,8 @@ function page(tab: Tab, title: string, body: Safe): string {
     )}${link("settings", "/settings", "Settings")}</nav></header>
         <main>${body}</main>
         <p id="status" role="status"></p>
+        <button type="button" id="top" aria-label="Back to the top"
+          hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
       </body>
     </html>

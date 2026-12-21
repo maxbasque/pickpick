@@ -38,6 +38,7 @@ What has actually been built, decided and checked. Update it at the end of each 
    - **Acid look and a bolder layout** (2026-12-20): three looks were tried (a light cream one, an indigo neon one, a charcoal one); Acid was kept as the only one: charcoal, a cyan-to-soft-green gradient (the lime was toned down), pink for what's selected. Picks are cards with a tape-counter number (01, 02…); the top pick is larger with a gradient border; the page is wider and the heading bigger. Logo: after comparing a spiky tape, a spiky reel and a reel porcupine, then six versions of the reel, the plain spiky reel (B1) was chosen: a cream film reel ringed with 22 quills in cyan, mint and green on a charcoal tile.
    - **Hidden IMDb rating** (2026-12-20): each card's IMDb score is blurred until clicked, so it doesn't sway the pick; clicking again hides it.
    - **Director under the title** (2026-12-20): every card says "Directed by …" (up to three names); clicking a name adds that director to the search.
+   - **Back to the top** (2026-12-20): a round gradient arrow button floats in at the bottom right once the page has scrolled most of a screen.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions

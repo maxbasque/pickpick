@@ -436,3 +436,19 @@ if (ingest) {
     location.reload();
   });
 }
+
+// ---- back to the top ------------------------------------------------------------
+
+{
+  const top = document.getElementById("top");
+  if (top) {
+    top.hidden = false;
+    const update = () => top.classList.toggle("on", scrollY > innerHeight * 0.8);
+    addEventListener("scroll", update, { passive: true });
+    update();
+    top.addEventListener("click", () => {
+      scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      top.blur();
+    });
+  }
+}
