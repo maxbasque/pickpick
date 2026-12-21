@@ -20,5 +20,10 @@ install -Dm 644 "$repo/src/web/static/icon.svg" "$icon"
 mkdir -p "$share/applications"
 sed -e "s|__BIN__|$bin|" -e "s|__ICON__|$icon|" "$repo/packaging/pickpick.desktop" > "$share/applications/pickpick.desktop"
 update-desktop-database "$share/applications" >/dev/null 2>&1 || true
-kbuildsycoca6 >/dev/null 2>&1 || true
+# KDE keeps rendered icons in a cache keyed by path, so a new icon at the same
+# path doesn't show until that cache is dropped.
+rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/icon-cache.kcache"
+touch "$share/icons/hicolor"
+gtk-update-icon-cache -q -t "$share/icons/hicolor" >/dev/null 2>&1 || true
+kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
 echo "Installed. Open PickPick from your app menu, or run: pickpick"
