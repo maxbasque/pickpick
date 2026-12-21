@@ -11,7 +11,7 @@ import {
   type Parts,
   userTagStrength,
 } from "./core/similarity.ts";
-import type { Query, Scores, Seen, Vibe } from "./core/types.ts";
+import { FAME, type Query, type Scores, type Seen, type Vibe } from "./core/types.ts";
 import type { UserData } from "./db/user.ts";
 import { findVibe } from "./core/vibes.ts";
 
@@ -107,7 +107,7 @@ export class Engine {
   }
 
   #filter(q: Query): Row[] {
-    const where: string[] = [], args: number[] = [];
+    const where: string[] = [], args: (number | string)[] = [];
     const add = (sql: string, v: number | undefined) => {
       if (v === undefined) return;
       where.push(sql);
@@ -117,6 +117,17 @@ export class Engine {
     add("year <= ?", q.yearTo);
     add("runtime >= ?", q.minRuntime);
     add("runtime <= ?", q.maxRuntime);
+    add("rating >= ?", q.minRating);
+    if (q.fame === "known") add("votes >= ?", FAME.known);
+    if (q.fame === "hidden") {
+      add("votes < ?", FAME.hidden);
+      add("rating >= ?", FAME.gemRating);
+    }
+    // a genre most sources agree on; one source's say-so doesn't rule a movie out
+    for (const g of q.notGenres ?? []) {
+      where.push("id NOT IN (SELECT movie_id FROM movie_genre WHERE genre = ? AND confidence >= 0.5)");
+      args.push(g);
+    }
     if (q.people.length > 0) {
       where.push(`id IN (SELECT movie_id FROM credit WHERE person_id IN (${q.people.map(() => "?").join(", ")})
         GROUP BY movie_id HAVING count(DISTINCT person_id) >= ?)`);

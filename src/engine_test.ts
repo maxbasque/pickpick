@@ -44,6 +44,17 @@ Deno.test("people, years and genres filter", () => {
   assertEquals(titles({ genres: ["Horror"] }), ["Alien"]);
 });
 
+Deno.test("rating, fame and genres left out filter", () => {
+  const all = titles({ count: 20 });
+  assertEquals(titles({ minRating: 9, count: 20 }), ["The Godfather"]);
+  const known = titles({ fame: "known", count: 20 });
+  assert(!known.includes("Le Samouraï") && !known.includes("Heathers at the Beach") && known.includes("Heat"));
+  assertEquals(titles({ fame: "hidden", count: 20 }), []); // the one little-known movie is rated 5.1
+  const noHorror = titles({ notGenres: ["Horror"], count: 20 });
+  assert(!noHorror.includes("Alien"));
+  assertEquals(noHorror.length, all.length - 1);
+});
+
 Deno.test("user tags stand in when the genome is missing, and say so", () => {
   const vibe = { name: "atomic bomb", tags: [{ name: "atomic bomb", weight: 1 }] };
   const [first] = ask({ vibes: [vibe] });

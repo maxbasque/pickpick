@@ -24,6 +24,11 @@ What has actually been built, decided and checked. Update it at the end of each 
      - Posters fade in and lift on hover; a film without a poster gets a tape label with its title.
      - Chips carry a coloured stripe per kind; there's faint grain in the background and the tape icon in the header.
      - Ideas proposed but not built yet: a big card over the backdrop for the top pick and a poster grid, clickable vibe tiles on the start page, a detail drawer (cast, trailer link, where to stream, which needs JustWatch credit), Shuffle, and keyboard shortcuts.
+   - **Filters and Surprise me** (2026-12-20):
+     - Years and length are dual sliders, with presets: eras (Silent, Golden age, 60s to 2020s) and lengths (Short, 90–120, Long). A slider at its end means no limit.
+     - New filters: IMDb rating at least (slider, presets 6.5–8.0); Well known (100,000+ votes, about the top 5%) or Hidden gems (under 20,000 votes and rated 7+); leave a genre out ("No Horror" in the search box, `not=` in the address).
+     - Terminal: `--not`, `--rating`, `--known`, `--hidden`.
+     - **Surprise me** tab: three questions (mood, time, era), one at a time, then 3 movies drawn at random from the best 30, better matches more likely (score cubed). New to me by default. Spin again redraws; "See all the matches" opens the same request in Find a movie. On "tense, an evening", 6 spins gave 13 different movies.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions
@@ -43,7 +48,7 @@ What has actually been built, decided and checked. Update it at the end of each 
 
 ## How recommendations work
 
-- **Inputs:** similar movies, people (any or all together), genres, vibes or any tag, years, runtime, Anything / New / Rewatch.
+- **Inputs:** similar movies, people (any or all together), genres and genres left out, vibes or any tag, years, runtime, IMDb rating, well known / hidden gems, Anything / New / Rewatch.
 - **Genres:** each source's claim is kept. Confidence is the weighted share of the sources able to claim it that do (TMDB has no Film Noir; IMDb stops at three genres).
 - **Vibes:** `data/vibes.json` maps about 70 moods to Tag Genome tags, and `data/keyword-vibes.json` to TMDB's words for movies outside the genome. A movie needs actual evidence of every vibe asked for.
 - **Similarity:** Tag Genome cosine (square-root spread weighting), genre overlap, shared TMDB keywords (rare ones count most) and shared crew. `data/ignored-tags.json` keeps acclaim, formats, people's names and TMDB tone words out of it.
@@ -53,7 +58,7 @@ What has actually been built, decided and checked. Update it at the end of each 
 
 ## Checks
 
-- `make test`: 52 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks, the Letterboxd parser, matching, re-import and fixes, with a fake TMDB).
+- `make test`: 56 tests (ingest from fixture files, a fake zip server, TMDB retries and expiry, engine, pages, security checks, the Letterboxd parser, matching, re-import and fixes, with a fake TMDB).
 - `make check`: type check, lint, formatting.
 - `make golden`: 19 requests against the real catalogue, each with movies that should and shouldn't appear. Run it after touching anything in `data/`. All 19 pass.
 - UI checked with a headless Chromium (Playwright's, driven from Deno) against `pickpick serve`, with `XDG_DATA_HOME` pointing at copies of the databases. **Never** with a nested KDE session: that broke the desktop's Flatpak document portal. Note that WebKit, used by the real window, may draw some details (the meters) slightly differently.

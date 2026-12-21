@@ -158,3 +158,46 @@ Deno.test("a dismissed movie can come back", async () => {
   assertEquals(await post(`/movie/${HEAT}/undismiss`), 204);
   assert(!app.user.dismissed().includes(HEAT));
 });
+
+Deno.test("the filters read from the address", async () => {
+  const { readRequest } = await import("./query.ts");
+  const q = (s: string) => readRequest(new URLSearchParams(s), app.engine!).query;
+  assertEquals(q("rating=7.5").minRating, 7.5);
+  assertEquals(q("rating=75").minRating, undefined);
+  assertEquals(q("fame=hidden").fame, "hidden");
+  assertEquals(q("fame=x").fame, undefined);
+  assertEquals(q("not=Horror&not=Nope").notGenres, ["Horror"]);
+  const body = await text("/?from=1980&to=1989&not=Horror");
+  for (const s of ["1980–1989", "no <b>Horror</b>", 'aria-pressed="true">80s']) assertStringIncludes(body, s);
+  assert(!body.includes("Alien"));
+});
+
+Deno.test("surprise me asks three questions, then draws", async () => {
+  const quiz = await text("/surprise");
+  for (const s of ["1 of 3", "What kind of night is it?", 'name="length"', 'name="era"']) assertStringIncludes(quiz, s);
+  // missing or unknown answers mean the questions again
+  assertStringIncludes(await text("/surprise?mood=cozy&length=nope&era=any"), "1 of 3");
+  const ask = (seed: number) => text(`/surprise?mood=cozy&length=any&era=any&new=0&seed=${seed}`);
+  const a = await ask(7);
+  assertStringIncludes(a, "Tonight:");
+  assertEquals(a.split("<article").length - 1, 1); // the fixture has one cozy movie
+  // same seed, same draw (the spin-again link gets a fresh seed each time)
+  const ids = (t: string) => [...t.matchAll(/<article class="pick[^"]*" data-id="(\d+)"/g)].map((m) => m[1]);
+  assertEquals(ids(await ask(7)), ids(a));
+  assertStringIncludes(a, "/?vibe=cozy");
+  assertStringIncludes(await text("/surprise?mood=dark&length=any&era=any"), "nothing fits all three");
+});
+
+Deno.test("the draw favours better matches but varies", async () => {
+  const { draw } = await import("./surprise.ts");
+  const picks = [0.9, 0.8, 0.5, 0.3, 0.2, 0.1].map((total, id) => ({ id, scores: { total, quality: 0 } })) as never[];
+  const firsts = new Map<number, number>();
+  for (let seed = 1; seed <= 2000; seed++) {
+    const [first] = draw(picks, 3, seed) as { id: number }[];
+    firsts.set(first.id, (firsts.get(first.id) ?? 0) + 1);
+  }
+  assert(firsts.size >= 4, "more than the top few come first");
+  assert(firsts.get(0)! > firsts.get(3)!, "a 90% match comes first more often than a 30% one");
+  const three = draw(picks, 3, 5) as { id: number }[];
+  assertEquals(new Set(three.map((p) => p.id)).size, 3);
+});

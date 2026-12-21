@@ -6,8 +6,9 @@ import { imdbId, type Movie } from "../db/catalogue.ts";
 import type { Pick } from "../engine.ts";
 import { html, type Safe } from "./html.ts";
 import { asksSomething, type Chip, MAX_PICKS, PICKS, type Request } from "./query.ts";
+import { type Answers, asParams, newSeed, questions } from "./surprise.ts";
 
-type Tab = "pick" | "seen" | "settings";
+type Tab = "pick" | "surprise" | "seen" | "settings";
 
 function page(tab: Tab, title: string, body: Safe): string {
   const link = (to: Tab, href: string, text: string) =>
@@ -29,11 +30,11 @@ function page(tab: Tab, title: string, body: Safe): string {
       </head>
       <body>
         <header><a class="brand" href="/"><img src="/static/icon.svg" alt="" width="26" height="26">PickPick</a>
-    <nav>${link("pick", "/", "Find a movie")}${link("seen", "/seen", "Seen")}${link(
-      "settings",
-      "/settings",
-      "Settings",
-    )}</nav></header>
+    <nav>${link("pick", "/", "Find a movie")}${link("surprise", "/surprise", "Surprise me")}${link(
+      "seen",
+      "/seen",
+      "Seen",
+    )}${link("settings", "/settings", "Settings")}</nav></header>
         <main>${body}</main>
         <p id="status" role="status"></p>
         <div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
@@ -52,11 +53,12 @@ export function findPage(r: Request, picks: Pick[], examples: { href: string; te
         checked
       `
     }><span>${text}</span></label>`;
-  const number = (name: string, label: string, value: number | undefined, hint: string) =>
-    html`
-      <input name="${name}" aria-label="${label}" inputmode="numeric" pattern="[0-9]*" maxlength="4"
-        placeholder="${hint}" value="${value ?? ""}">
-    `;
+  const fame = (value: string, text: string) =>
+    html`<label><input type="radio" name="fame" value="${value}"${
+      (q.fame ?? "") === value && html`
+        checked
+      `
+    }><span>${text}</span></label>`;
   return page(
     "pick",
     "PickPick",
@@ -73,23 +75,125 @@ export function findPage(r: Request, picks: Pick[], examples: { href: string; te
           "new",
           "New to me",
         )}${mode("rewatch", "Rewatch")}</fieldset>
-        <span class="range">Years ${number("from", "From year", q.yearFrom, "from")}–${number(
-          "to",
-          "To year",
-          q.yearTo,
-          "to",
-        )}</span>
-        <span class="range">Minutes ${number("min", "At least, in minutes", q.minRuntime, "min")}–${number(
-          "max",
-          "At most, in minutes",
-          q.maxRuntime,
-          "max",
-        )}</span>
+        <fieldset class="modes"><legend class="sr">How well known</legend>${fame("", "Any")}${fame(
+          "known",
+          "Well known",
+        )}${fame("hidden", "Hidden gems")}</fieldset>
+        <div class="sliders">${yearSlider(q)}${runtimeSlider(q)}${ratingSlider(q)}</div>
         <span id="rewind" aria-hidden="true">${reels}<span>Rewinding…</span></span>
       </form>
       <div id="panel">${panel(r, picks, examples)}</div>
     `,
   );
+}
+
+// ---- the sliders ----
+// A slider at its end means no limit; that end's value is in data-any, and the
+// script drops it from the address. app.js has the same wording for the labels.
+
+export const YEARS = { min: 1910, max: new Date().getFullYear() };
+export const MINUTES = { min: 60, max: 240 };
+
+const eras: [string, number, number][] = [
+  ["Silent", YEARS.min, 1929],
+  ["Golden age", 1930, 1959],
+  ["60s", 1960, 1969],
+  ["70s", 1970, 1979],
+  ["80s", 1980, 1989],
+  ["90s", 1990, 1999],
+  ["2000s", 2000, 2009],
+  ["2010s", 2010, 2019],
+  ["2020s", 2020, YEARS.max],
+];
+const lengths: [string, number, number][] = [
+  ["Short", MINUTES.min, 90],
+  ["90–120", 90, 120],
+  ["Long", 150, MINUTES.max],
+];
+
+const clamp = (v: number | undefined, lo: number, hi: number, fallback: number) =>
+  v === undefined ? fallback : Math.min(hi, Math.max(lo, v));
+
+export function rangeText(kind: "years" | "minutes", lo: number, hi: number): string {
+  const b = kind === "years" ? YEARS : MINUTES, unit = kind === "years" ? "" : " min";
+  const low = lo > b.min, high = hi < b.max;
+  if (low && high) return lo === hi ? `${lo}${unit}` : `${lo}–${hi}${unit}`;
+  if (low) return kind === "years" ? `${lo} on` : `${lo}${unit} or more`;
+  if (high) return kind === "years" ? `up to ${hi}` : `up to ${hi}${unit}`;
+  return kind === "years" ? "Any year" : "Any length";
+}
+
+function dual(
+  kind: "years" | "minutes",
+  names: [string, string],
+  labels: [string, string],
+  bounds: { min: number; max: number },
+  step: number,
+  lo: number,
+  hi: number,
+  presets: [string, number, number][],
+  title: string,
+): Safe {
+  return html`
+    <div class="slider" data-kind="${kind}">
+      <div class="slider-head"><span>${title}</span><output>${rangeText(kind, lo, hi)}</output></div>
+      <div class="track">${names.map((name, i) =>
+        html`
+          <input type="range" name="${name}" aria-label="${labels[i]}" min="${bounds.min}" max="${bounds
+            .max}" step="${step}"
+            value="${i === 0 ? lo : hi}" data-any="${i === 0 ? bounds.min : bounds.max}">
+        `
+      )}</div>
+      <div class="presets">${presets.map(([text, from, to]) =>
+        html`<button type="button" data-from="${from}" data-to="${to}" aria-pressed="${
+          lo === from && hi === to ? "true" : "false"
+        }">${text}</button>`
+      )}</div>
+    </div>
+  `;
+}
+
+const yearSlider = (q: Request["query"]) =>
+  dual(
+    "years",
+    ["from", "to"],
+    ["From year", "To year"],
+    YEARS,
+    1,
+    clamp(q.yearFrom, YEARS.min, YEARS.max, YEARS.min),
+    clamp(q.yearTo, YEARS.min, YEARS.max, YEARS.max),
+    eras,
+    "Years",
+  );
+const runtimeSlider = (q: Request["query"]) =>
+  dual(
+    "minutes",
+    ["min", "max"],
+    ["At least, in minutes", "At most, in minutes"],
+    MINUTES,
+    5,
+    clamp(q.minRuntime, MINUTES.min, MINUTES.max, MINUTES.min),
+    clamp(q.maxRuntime, MINUTES.min, MINUTES.max, MINUTES.max),
+    lengths,
+    "Length",
+  );
+
+function ratingSlider(q: Request["query"]): Safe {
+  const v = clamp(q.minRating, 5, 9, 5);
+  return html`
+    <div class="slider" data-kind="rating">
+      <div class="slider-head"><span>IMDb rating</span><output>${v > 5
+        ? `${v.toFixed(1)} or more`
+        : "Any rating"}</output></div>
+      <div
+        class="track single"><input type="range" name="rating" aria-label="IMDb rating at least" min="5" max="9" step="0.5" value="${v}" data-any="5"></div>
+      <div class="presets">${[6.5, 7, 7.5, 8].map((x) =>
+        html`<button type="button" data-rating="${x}" aria-pressed="${v === x ? "true" : "false"}">${
+          x.toFixed(1)
+        }+</button>`
+      )}</div>
+    </div>
+  `;
 }
 
 // two tape reels, spun while picks load
@@ -108,7 +212,7 @@ const reels = html`
     )}<rect class="tape" x="12" y="20" width="40" height="2"/></svg>
 `;
 
-const chipText: Record<Chip["kind"], string> = { like: "like ", with: "with ", genre: "", vibe: "" };
+const chipText: Record<Chip["kind"], string> = { like: "like ", with: "with ", genre: "", vibe: "", not: "no " };
 
 // panel is what changes with each request: the chips and the picks.
 export function panel(r: Request, picks: Pick[], examples: { href: string; text: string }[]): Safe {
@@ -242,6 +346,67 @@ function seenButtons(seen: Seen | undefined): Safe {
       ? "true"
       : "false"}">Seen it</button><button type="button" data-do="liked"
       aria-pressed="${seen?.liked ? "true" : "false"}">Liked it</button>
+  `;
+}
+
+// ---- surprise me --------------------------------------------------------------
+
+export function surprisePage(answers: Answers | undefined, result?: { request: Request; picks: Pick[] }): string {
+  if (!answers || !result) return page("surprise", "Surprise me · PickPick", quiz());
+  const all = asParams(answers);
+  const again = new URLSearchParams(all);
+  again.delete("mode");
+  for (const [i, q] of questions.entries()) again.set(q.name, answers.chosen[i].value);
+  if (!answers.unseen) again.set("new", "0");
+  again.set("seed", String(newSeed()));
+  return page(
+    "surprise",
+    "Surprise me · PickPick",
+    html`
+      <h1 class="tonight">Tonight: ${answers.chosen.filter((c) => c.value !== "any").map((c, i) =>
+        html`${i > 0 && html`<span class="dot">·</span>`}<span>${c.text}</span>`
+      )}</h1>
+      <div class="spin-actions">
+        <a class="button primary" id="spin" href="/surprise?${again
+          .toString()}"><span aria-hidden="true">↻</span> Spin again</a>
+        <a class="button" href="/?${all.toString()}">See all the matches</a>
+        <a href="/surprise">Start over</a>
+      </div>
+      <div id="surprise-results" data-base="${all.toString()}">${result.picks.length > 0
+        ? result.picks.map((p) => card(p, result.request, true))
+        : html`<p class="muted">Be kind, rewind: nothing fits all three. <a href="/surprise">Try other answers</a>.</p>`}</div>
+    `,
+  );
+}
+
+function quiz(): Safe {
+  return html`
+    <h1>Surprise me</h1>
+    <p
+      class="muted">Three quick questions, then three movies drawn at random from the best matches. Spin again for three more.</p>
+    <form id="quiz" action="/surprise" method="get">
+      <input type="hidden" name="seed" value="${newSeed()}">
+      ${questions.map((q, i) =>
+        html`<fieldset class="step" data-step="${i}">
+<legend><span class="count">${i + 1} of ${questions.length}</span> ${q.text}</legend>
+<div class="tiles">${
+          q.choices.map((c) =>
+            html`
+              <label class="tile"
+                data-value="${c.value}"><input type="radio" name="${q.name}" value="${c
+                  .value}" required><span class="t">${c.text}</span>${c.hint &&
+                  html`<span class="h">${c.hint}</span>`}</label>
+            `
+          )
+        }</div>
+${
+          i > 0 && html`<button type="button" class="back">← Back</button>`
+        }
+</fieldset>`
+      )}
+      <p class="quiz-end"><label><input type="checkbox" name="new" value="0"> Include movies I've seen</label>
+      <button class="primary" type="submit">Spin</button></p>
+    </form>
   `;
 }
 

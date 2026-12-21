@@ -2,6 +2,7 @@ import { extname, fromFileUrl, join, relative } from "@std/path";
 import type { App } from "../app.ts";
 import { log } from "../log.ts";
 import { asksSomething, readRequest, suggest } from "./query.ts";
+import { readAnswers, surprise } from "./surprise.ts";
 import {
   findPage,
   importPage,
@@ -11,6 +12,7 @@ import {
   seenPage,
   type SeenView,
   settingsPage,
+  surprisePage,
 } from "./templates.ts";
 
 type Handler = (req: Request) => Response | Promise<Response>;
@@ -50,6 +52,10 @@ export function routes(app: App): Handler {
       const r = readRequest(params, engine);
       const picks = asksSomething(r) ? engine.recommend(r.query) : [];
       return page(pathname === "/" ? findPage(r, picks, examples) : panel(r, picks, examples).value);
+    }
+    if (pathname === "/surprise") {
+      const answers = readAnswers(params);
+      return page(surprisePage(answers, answers && surprise(answers, engine)));
     }
     if (pathname === "/suggest") {
       return Response.json(suggest((params.get("q") ?? "").slice(0, 100), engine), {

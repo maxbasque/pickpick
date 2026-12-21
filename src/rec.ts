@@ -14,10 +14,14 @@ export const recUsage = `usage: pickpick rec [options]
   --vibe WORD       a mood or style, or any tag
   --from, --to      years
   --min, --max      runtime in minutes
+  --not GENRE       leave a genre out
+  --rating N        IMDb rating at least N
+  --known           only well-known movies
+  --hidden          only hidden gems: few votes, rated 7 or more
   --count N         how many picks (default 5)
---like, --with, --genre and --vibe can be repeated.`;
+--like, --with, --genre, --not and --vibe can be repeated.`;
 
-const list = ["like", "with", "genre", "vibe"] as const;
+const list = ["like", "with", "genre", "vibe", "not"] as const;
 const numbers = ["from", "to", "min", "max", "count"] as const;
 
 export function findMovie(c: Catalogue, title: string): Movie {
@@ -29,8 +33,8 @@ export function findMovie(c: Catalogue, title: string): Movie {
 
 export function parseQuery(argv: string[], engine: Engine): { query: Query; readAs: string[] } {
   const args = parseArgs(argv, {
-    string: [...list, ...numbers],
-    boolean: ["all"],
+    string: [...list, ...numbers, "rating"],
+    boolean: ["all", "known", "hidden"],
     collect: [...list],
     unknown: (arg) => {
       throw new Error(`unknown option ${arg}\n${recUsage}`);
@@ -52,17 +56,22 @@ export function parseQuery(argv: string[], engine: Engine): { query: Query; read
     readAs.push(`with ${p.name}`);
     return p;
   });
-  const genres = args.genre.map((g) => {
+  const genre = (g: unknown) => {
     const found = allGenres.find((x) => x.toLowerCase() === String(g).toLowerCase());
     if (!found) throw new Error(`no genre "${g}". There is: ${allGenres.join(", ")}`);
     return found;
-  });
+  };
+  const genres = args.genre.map(genre);
+  const notGenres = args.not.map(genre);
+  const rating = args.rating === undefined ? undefined : Number(args.rating);
+  if (rating !== undefined && !(rating >= 0 && rating <= 10)) throw new Error("--rating: want a number from 0 to 10");
+  if (args.known && args.hidden) throw new Error("--known and --hidden don't go together");
   const vibes = args.vibe.map((w) => {
     const v = engine.vibe(String(w));
     if (!v) throw new Error(`no vibe or tag called "${w}"`);
     return v;
   });
-  readAs.push(...genres, ...vibes.map((v) => v.name));
+  readAs.push(...genres, ...notGenres.map((g) => "no " + g), ...vibes.map((v) => v.name));
   return {
     readAs,
     query: {
@@ -76,6 +85,9 @@ export function parseQuery(argv: string[], engine: Engine): { query: Query; read
       yearTo: number("to"),
       minRuntime: number("min"),
       maxRuntime: number("max"),
+      minRating: rating,
+      fame: args.known ? "known" : args.hidden ? "hidden" : undefined,
+      notGenres,
       count: Math.max(1, number("count") ?? 5),
     },
   };

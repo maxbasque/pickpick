@@ -189,15 +189,37 @@ if (ask) {
     if (i >= 0) choose(i);
   });
 
-  $("#filters").addEventListener("input", later(250, () => {
-    for (const [k, v] of new FormData($("#filters"))) {
-      // half a year typed isn't a year yet
-      const usable = k === "mode" ? v !== "any" : /^\d+$/.test(v) && (k === "min" || k === "max" || v.length === 4);
-      if (usable) params.set(k, v);
-      else params.delete(k);
+  const filters = $("#filters");
+  // a slider at its end, or a choice of "any", sets no limit
+  filters.addEventListener("input", later(250, () => {
+    for (const el of filters.elements) {
+      if (!el.name || (el.type === "radio" && !el.checked)) continue;
+      const v = el.value;
+      if (v === "" || v === "any" || v === el.dataset.any) params.delete(el.name);
+      else params.set(el.name, v);
     }
     refresh();
   }));
+  filters.addEventListener("input", (e) => {
+    const slider = e.target.closest(".slider");
+    if (slider) showSlider(slider, e.target);
+  });
+  // presets set the slider; pressing the one that's on lets go of it
+  filters.addEventListener("click", (e) => {
+    const b = e.target.closest(".presets button");
+    if (!b) return;
+    const slider = b.closest(".slider");
+    const [lo, hi] = slider.querySelectorAll("input");
+    const on = b.getAttribute("aria-pressed") === "true";
+    if (b.dataset.rating) lo.value = on ? lo.dataset.any : b.dataset.rating;
+    else {
+      lo.value = on ? lo.dataset.any : b.dataset.from;
+      hi.value = on ? hi.dataset.any : b.dataset.to;
+    }
+    showSlider(slider);
+    filters.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  filters.querySelectorAll(".slider").forEach((s) => showSlider(s));
   $("#filters").addEventListener("submit", (e) => e.preventDefault());
 
   $("#panel").addEventListener("click", (e) => {
@@ -228,6 +250,39 @@ if (ask) {
   });
 }
 
+// showSlider keeps a slider's two ends in order, colours the part between them,
+// and says what it means. The wording matches rangeText in templates.ts.
+function showSlider(slider, moved) {
+  const [lo, hi] = slider.querySelectorAll("input");
+  const kind = slider.dataset.kind;
+  if (hi && Number(lo.value) > Number(hi.value)) {
+    if (moved === hi) lo.value = hi.value;
+    else hi.value = lo.value;
+  }
+  const at = (el) => ((Number(el.value) - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100 + "%";
+  const track = slider.querySelector(".track");
+  track.style.setProperty("--lo", at(lo));
+  track.style.setProperty("--hi", hi ? at(hi) : "100%");
+  // when both ends meet at the top, the lower one has to be the one on top to be draggable
+  if (hi) lo.style.zIndex = Number(lo.value) > (Number(lo.min) + Number(lo.max)) / 2 ? "2" : "";
+  const a = Number(lo.value), b = hi ? Number(hi.value) : 0;
+  let text;
+  if (kind === "rating") text = a > Number(lo.dataset.any) ? `${a.toFixed(1)} or more` : "Any rating";
+  else {
+    const unit = kind === "years" ? "" : " min";
+    const low = a > Number(lo.dataset.any), high = b < Number(hi.dataset.any);
+    if (low && high) text = a === b ? `${a}${unit}` : `${a}–${b}${unit}`;
+    else if (low) text = kind === "years" ? `${a} on` : `${a}${unit} or more`;
+    else if (high) text = `up to ${b}${unit}`;
+    else text = kind === "years" ? "Any year" : "Any length";
+  }
+  slider.querySelector("output").textContent = text;
+  for (const p of slider.querySelectorAll(".presets button")) {
+    const on = p.dataset.rating ? Number(p.dataset.rating) === a : Number(p.dataset.from) === a && Number(p.dataset.to) === b;
+    p.setAttribute("aria-pressed", String(on));
+  }
+}
+
 // ---- seen, liked, don't suggest -------------------------------------------------
 
 document.addEventListener("click", async (e) => {
@@ -246,12 +301,15 @@ document.addEventListener("click", async (e) => {
   }
   const title = item.querySelector("h2 a")?.textContent ?? "That one";
   const onPicks = item.closest("#panel");
+  const drawn = item.closest("#surprise-results");
   if (action === "dismiss") {
-    if (onPicks) await leave(item);
-    refresh(true);
+    if (onPicks || drawn) await leave(item);
+    if (onPicks) refresh(true);
+    else item.remove();
     return toast(`${title} won't be suggested again.`, async () => {
       await post(`/movie/${item.dataset.id}/undismiss`);
-      await refresh(true);
+      if (onPicks) await refresh(true);
+      else location.reload();
     });
   }
   const seen = action !== "unseen";
@@ -268,6 +326,40 @@ document.addEventListener("click", async (e) => {
       await refresh(true);
     });
   }
+});
+
+// ---- surprise me ------------------------------------------------------------------
+
+// The quiz shows one question at a time; answering moves on, and the last
+// answer spins. Without the script it's one ordinary form.
+const quiz = $("#quiz");
+if (quiz) {
+  const steps = [...quiz.querySelectorAll(".step")];
+  let at = 0;
+  const show = (i) => {
+    at = i;
+    steps.forEach((s, n) => s.classList.toggle("current", n === i));
+    steps[i].querySelector(":checked, input")?.focus({ preventScroll: true });
+  };
+  quiz.classList.add("stepped");
+  show(0);
+  quiz.addEventListener("change", (e) => {
+    if (e.target.type !== "radio") return;
+    // a moment to see the choice light up
+    setTimeout(() => (at < steps.length - 1 ? show(at + 1) : quiz.requestSubmit()), 180);
+  });
+  quiz.addEventListener("click", (e) => {
+    if (e.target.closest(".back")) show(at - 1);
+  });
+}
+
+// a word on a drawn card opens the full search with it added
+$("#surprise-results")?.addEventListener("click", (e) => {
+  const tag = e.target.closest("[data-add]");
+  if (!tag) return;
+  const p = new URLSearchParams(e.currentTarget.dataset.base);
+  p.append(tag.dataset.add, tag.dataset.value);
+  location.href = "/?" + p;
 });
 
 // the import can take a few seconds while TMDB is asked about stragglers

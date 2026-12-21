@@ -1,5 +1,10 @@
 export type Mode = "any" | "new" | "rewatch";
 
+// Fame: well known is the most-voted 5% or so; hidden gems are little-voted
+// but well rated.
+export type Fame = "known" | "hidden";
+export const FAME = { known: 100_000, hidden: 20_000, gemRating: 7 };
+
 // Query is one request, already resolved to ids and known names.
 export interface Query {
   people: number[];
@@ -11,6 +16,9 @@ export interface Query {
   yearTo?: number;
   minRuntime?: number;
   maxRuntime?: number;
+  minRating?: number; // IMDb
+  fame?: Fame;
+  notGenres?: string[]; // leave these out
   mode: Mode;
   count: number;
 }

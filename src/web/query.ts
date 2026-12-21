@@ -3,11 +3,11 @@ import type { Mode, Query } from "../core/types.ts";
 import { vibeNames } from "../core/vibes.ts";
 import type { Engine } from "../engine.ts";
 
-// A request lives in the page's URL: like and with hold ids, genre and vibe
-// hold names, and each can repeat. Anything unknown or malformed is dropped,
+// A request lives in the page's URL: like and with hold ids, genre, not and
+// vibe hold names, and each can repeat. Anything unknown or malformed is dropped,
 // so an old link still opens.
 
-export type Kind = "like" | "with" | "genre" | "vibe";
+export type Kind = "like" | "with" | "genre" | "vibe" | "not";
 
 export interface Chip {
   kind: Kind;
@@ -50,11 +50,14 @@ export function readRequest(p: URLSearchParams, engine: Engine): Request {
     return person && { value: person.id, label: person.name };
   });
   const genres = each("genre", (v) => (allGenres.includes(v) ? { value: v, label: v } : undefined));
+  const notGenres = each("not", (v) => (allGenres.includes(v) ? { value: v, label: v } : undefined));
   const vibes = each("vibe", (v) => {
     const vibe = engine.vibe(v);
     return vibe && { value: vibe, label: vibe.name };
   });
   const mode = p.get("mode");
+  const rating = Number(p.get("rating"));
+  const fame = p.get("fame");
   const n = number("n");
   return {
     chips,
@@ -68,6 +71,9 @@ export function readRequest(p: URLSearchParams, engine: Engine): Request {
       yearTo: number("to"),
       minRuntime: number("min"),
       maxRuntime: number("max"),
+      minRating: /^\d(\.\d)?$/.test(p.get("rating") ?? "") && rating > 0 ? rating : undefined,
+      fame: fame === "known" || fame === "hidden" ? fame : undefined,
+      notGenres,
       mode: (mode === "new" || mode === "rewatch" ? mode : "any") as Mode,
       count: Math.min(MAX_PICKS, Math.max(PICKS, n ?? PICKS)),
     },
@@ -80,7 +86,7 @@ export const PICKS = 10, MAX_PICKS = 50;
 // asksSomething tells an empty page from a request.
 export function asksSomething({ query: q, chips }: Request): boolean {
   return chips.length > 0 || q.mode === "rewatch" ||
-    [q.yearFrom, q.yearTo, q.minRuntime, q.maxRuntime].some((v) => v !== undefined);
+    [q.yearFrom, q.yearTo, q.minRuntime, q.maxRuntime, q.minRating, q.fame].some((v) => v !== undefined);
 }
 
 export interface Suggestion extends Chip {
@@ -101,6 +107,7 @@ export function suggest(text: string, engine: Engine): Suggestion[] {
   const tags = q.length < 3 ? [] : c.searchTags(q, 12).filter((t) => engine.vibe(t)?.name === t && !vibes.includes(t));
   const out: Suggestion[] = [
     ...genres.map((g) => ({ kind: "genre" as const, value: g, label: g, detail: "Genre" })),
+    ...genres.slice(0, 1).map((g) => ({ kind: "not" as const, value: g, label: `No ${g}`, detail: "Leave out" })),
     ...vibes.map((v) => ({ kind: "vibe" as const, value: v, label: v, detail: "Vibe" })),
     ...c.search(q, 5).map((m) => ({
       kind: "like" as const,
