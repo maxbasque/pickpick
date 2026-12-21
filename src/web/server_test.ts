@@ -216,7 +216,7 @@ Deno.test("language and country, and where to watch", async () => {
 Deno.test("the IMDb rating starts blurred, behind a button", async () => {
   const body = await text(`/panel?like=${HEAT}`);
   assert(
-    /<button type="button" class="imdb" aria-pressed="false" aria-label="Show the IMDb rating">IMDb <b aria-hidden="true">\s*7\.5\s*<\/b>/
+    /<button type="button" class="imdb" aria-pressed="false" aria-label="Show the IMDb rating" data-rating="7\.5">IMDb <b aria-hidden="true">0\.0<\/b>/
       .test(body),
   );
 });

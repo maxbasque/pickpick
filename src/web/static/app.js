@@ -291,7 +291,10 @@ document.addEventListener("click", (e) => {
   const shown = b.getAttribute("aria-pressed") !== "true";
   b.setAttribute("aria-pressed", String(shown));
   b.setAttribute("aria-label", shown ? "Hide the IMDb rating" : "Show the IMDb rating");
-  b.querySelector("b").toggleAttribute("aria-hidden", !shown);
+  // the number isn't on the page until asked for: a smudge of it could be read
+  const n = b.querySelector("b");
+  n.textContent = shown ? b.dataset.rating : "0.0";
+  n.toggleAttribute("aria-hidden", !shown);
 });
 
 // ---- seen, liked, don't suggest -------------------------------------------------

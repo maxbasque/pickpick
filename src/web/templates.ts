@@ -423,9 +423,9 @@ ${
       `
     )
   }</dl></details>
-<p class="facts"><span><button type="button" class="imdb" aria-pressed="false" aria-label="Show the IMDb rating">IMDb <b aria-hidden="true">${
+<p class="facts"><span><button type="button" class="imdb" aria-pressed="false" aria-label="Show the IMDb rating" data-rating="${
     p.rating.toFixed(1)
-  }</b></button></span>${p.runtime && html`<span>${p.runtime} min</span>`}${
+  }">IMDb <b aria-hidden="true">0.0</b></button></span>${p.runtime && html`<span>${p.runtime} min</span>`}${
     p.originalTitle !== p.title && html`<span>${p.originalTitle}</span>`
   }</p>
 ${p.overview && html`<p class="overview">${p.overview}</p>`}
