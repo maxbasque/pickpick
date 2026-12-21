@@ -39,6 +39,7 @@ What has actually been built, decided and checked. Update it at the end of each 
    - **Hidden IMDb rating** (2026-12-20): each card's IMDb score is blurred until clicked, so it doesn't sway the pick; clicking again hides it.
    - **Director under the title** (2026-12-20): every card says "Directed by …" (up to three names); clicking a name adds that director to the search.
    - **Back to the top** (2026-12-20): a round gradient arrow button floats in at the bottom right once the page has scrolled most of a screen.
+   - **Bigger Surprise me** (2026-12-20): 5 picks per spin, drawn from the best 40. Five questions now: 20 moods, 5 lengths, 8 eras (by decade), famous or forgotten (crowd-pleaser, hidden gem, highly rated), and from where (English, subtitles, not Hollywood, France, Japan, Korea, India). Every mood and answer gives 5 picks on the real catalogue.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions

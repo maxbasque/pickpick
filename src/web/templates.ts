@@ -7,7 +7,7 @@ import type { Pick } from "../engine.ts";
 import { html, type Safe } from "./html.ts";
 import { asksSomething, type Chip, MAX_PICKS, PICKS, type Request } from "./query.ts";
 import type { Place } from "../core/types.ts";
-import { type Answers, asParams, newSeed, questions } from "./surprise.ts";
+import { type Answers, asParams, DRAWN, newSeed, questions } from "./surprise.ts";
 
 type Tab = "pick" | "surprise" | "seen" | "settings";
 
@@ -481,7 +481,7 @@ export function surprisePage(
       </div>
       <div id="surprise-results" data-base="${all.toString()}">${result.picks.length > 0
         ? result.picks.map((p) => card(p, result.request, true))
-        : html`<p class="muted">Be kind, rewind: nothing fits all three. <a href="/surprise">Try other answers</a>.</p>`}</div>
+        : html`<p class="muted">Be kind, rewind: nothing fits all of that. <a href="/surprise">Try other answers</a>.</p>`}</div>
     `,
   );
 }
@@ -490,7 +490,8 @@ function quiz(): Safe {
   return html`
     <h1>Surprise me</h1>
     <p
-      class="muted">Three quick questions, then three movies drawn at random from the best matches. Spin again for three more.</p>
+      class="muted">${questions
+        .length} quick questions, then ${DRAWN} movies drawn at random from the best matches. Spin again for ${DRAWN} more.</p>
     <form id="quiz" action="/surprise" method="get">
       <input type="hidden" name="seed" value="${newSeed()}">
       ${questions.map((q, i) =>

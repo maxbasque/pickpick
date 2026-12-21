@@ -1,7 +1,7 @@
 import type { Engine, Pick } from "../engine.ts";
 import { readRequest, type Request } from "./query.ts";
 
-// Surprise me: three quick questions, then a few picks drawn at random from
+// Surprise me: a few quick questions, then a few picks drawn at random from
 // the best matches, so the same answers don't always give the same movies.
 
 export interface Choice {
@@ -23,20 +23,32 @@ export const questions: Question[] = [
     text: "What kind of night is it?",
     choices: [
       { value: "cozy", text: "Cozy", hint: "blanket, tea, nothing bad happens", params: { vibe: "cozy" } },
+      { value: "good", text: "Feel good", hint: "leave smiling", params: { vibe: "feel-good" } },
       { value: "funny", text: "Make me laugh", hint: "comedy first", params: { vibe: "funny" } },
+      { value: "absurd", text: "Gloriously silly", hint: "absurd and deadpan", params: { vibe: "absurd" } },
+      { value: "love", text: "Romance", hint: "falling for someone", params: { vibe: "romantic" } },
+      { value: "cry", text: "A good cry", hint: "bittersweet", params: { vibe: "bittersweet" } },
       { value: "tense", text: "Edge of my seat", hint: "suspense and nerves", params: { vibe: "tense" } },
       { value: "scary", text: "Scare me", hint: "lights off", params: { vibe: "scary" } },
-      { value: "mind", text: "Bend my mind", hint: "twists and big ideas", params: { vibe: "mind-bending" } },
-      { value: "cry", text: "A good cry", hint: "bittersweet", params: { vibe: "bittersweet" } },
       { value: "rush", text: "Pure adrenaline", hint: "fast and loud", params: { vibe: "adrenaline" } },
+      { value: "heist", text: "A clever heist", hint: "the plan, the crew, the twist", params: { vibe: "heist" } },
       { value: "dark", text: "Dark and gritty", hint: "crime, grime, consequences", params: { vibe: "gritty" } },
+      { value: "noir", text: "Stylish", hint: "neon, shadows, cool", params: { vibe: "stylish" } },
+      { value: "mind", text: "Bend my mind", hint: "twists and big ideas", params: { vibe: "mind-bending" } },
+      { value: "think", text: "Make me think", hint: "big questions", params: { vibe: "thought-provoking" } },
+      { value: "slow", text: "Slow and beautiful", hint: "atmosphere over plot", params: { vibe: "atmospheric" } },
       { value: "strange", text: "Something strange", hint: "dreamlike and weird", params: { vibe: "surreal" } },
+      { value: "epic", text: "Something epic", hint: "big, sweeping, grand", params: { vibe: "epic" } },
+      { value: "future", text: "Bleak futures", hint: "dystopias and cyberpunk", params: { vibe: "dystopian" } },
+      { value: "young", text: "Growing up", hint: "coming of age", params: { vibe: "coming of age" } },
+      { value: "road", text: "Hit the road", hint: "road trips", params: { vibe: "road trip" } },
     ],
   },
   {
     name: "length",
     text: "How long have you got?",
     choices: [
+      { value: "quick", text: "A quick one", hint: "90 minutes tops", params: { max: "90" } },
       { value: "short", text: "Not long", hint: "under 1 h 40", params: { max: "100" } },
       { value: "evening", text: "An evening", hint: "two hours or so", params: { max: "135" } },
       { value: "long", text: "All night", hint: "2 h 20 and up", params: { min: "140" } },
@@ -47,17 +59,45 @@ export const questions: Question[] = [
     name: "era",
     text: "Old or new?",
     choices: [
-      { value: "classic", text: "A classic", hint: "before 1980", params: { to: "1979" } },
-      { value: "middle", text: "80s to 2000s", hint: "1980–2009", params: { from: "1980", to: "2009" } },
-      { value: "recent", text: "Something recent", hint: "2010 on", params: { from: "2010" } },
-      { value: "any", text: "Surprise me", hint: "", params: {} },
+      { value: "golden", text: "Black and white days", hint: "before 1960", params: { to: "1959" } },
+      { value: "classic", text: "60s and 70s", hint: "1960–1979", params: { from: "1960", to: "1979" } },
+      { value: "80s", text: "The 80s", hint: "1980–1989", params: { from: "1980", to: "1989" } },
+      { value: "90s", text: "The 90s", hint: "1990–1999", params: { from: "1990", to: "1999" } },
+      { value: "00s", text: "The 2000s", hint: "2000–2009", params: { from: "2000", to: "2009" } },
+      { value: "10s", text: "The 2010s", hint: "2010–2019", params: { from: "2010", to: "2019" } },
+      { value: "recent", text: "Brand new", hint: "2020 on", params: { from: "2020" } },
+      { value: "any", text: "Any time", hint: "", params: {} },
+    ],
+  },
+  {
+    name: "fame",
+    text: "Famous or forgotten?",
+    choices: [
+      { value: "known", text: "A crowd-pleaser", hint: "everyone's seen it but me", params: { fame: "known" } },
+      { value: "hidden", text: "A hidden gem", hint: "well liked, little known", params: { fame: "hidden" } },
+      { value: "acclaimed", text: "Highly rated", hint: "IMDb 7.5 and up", params: { rating: "7.5" } },
+      { value: "any", text: "Either", hint: "", params: {} },
+    ],
+  },
+  {
+    name: "place",
+    text: "From where?",
+    choices: [
+      { value: "english", text: "In English", hint: "no subtitles", params: { lang: "en" } },
+      { value: "subtitles", text: "Subtitles welcome", hint: "anything but English", params: { lang: "-en" } },
+      { value: "notus", text: "Not Hollywood", hint: "anywhere but the US", params: { country: "-US" } },
+      { value: "fr", text: "France", hint: "", params: { country: "FR" } },
+      { value: "jp", text: "Japan", hint: "", params: { country: "JP" } },
+      { value: "kr", text: "Korea", hint: "", params: { country: "KR" } },
+      { value: "in", text: "India", hint: "", params: { country: "IN" } },
+      { value: "any", text: "Anywhere", hint: "", params: {} },
     ],
   },
 ];
 
 // POOL is how many of the best matches the draw is from.
-export const POOL = 30;
-export const DRAWN = 3;
+export const POOL = 40;
+export const DRAWN = 5;
 
 export interface Answers {
   chosen: Choice[]; // one per question, in order

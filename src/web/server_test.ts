@@ -172,12 +172,22 @@ Deno.test("the filters read from the address", async () => {
   assert(!body.includes("Alien"));
 });
 
-Deno.test("surprise me asks three questions, then draws", async () => {
+Deno.test("surprise me asks its questions, then draws", async () => {
   const quiz = await text("/surprise");
-  for (const s of ["1 of 3", "What kind of night is it?", 'name="length"', 'name="era"']) assertStringIncludes(quiz, s);
+  for (
+    const s of [
+      "1 of 5",
+      "What kind of night is it?",
+      'name="length"',
+      'name="era"',
+      'name="fame"',
+      'name="place"',
+      "then 5 movies",
+    ]
+  ) assertStringIncludes(quiz, s);
   // missing or unknown answers mean the questions again
-  assertStringIncludes(await text("/surprise?mood=cozy&length=nope&era=any"), "1 of 3");
-  const ask = (seed: number) => text(`/surprise?mood=cozy&length=any&era=any&new=0&seed=${seed}`);
+  assertStringIncludes(await text("/surprise?mood=cozy&length=nope&era=any&fame=any&place=any"), "1 of 5");
+  const ask = (seed: number) => text(`/surprise?mood=cozy&length=any&era=any&fame=any&place=any&new=0&seed=${seed}`);
   const a = await ask(7);
   assertStringIncludes(a, "Tonight:");
   assertEquals(a.split("<article").length - 1, 1); // the fixture has one cozy movie
@@ -185,7 +195,10 @@ Deno.test("surprise me asks three questions, then draws", async () => {
   const ids = (t: string) => [...t.matchAll(/<article class="pick[^"]*" data-id="(\d+)"/g)].map((m) => m[1]);
   assertEquals(ids(await ask(7)), ids(a));
   assertStringIncludes(a, "/?vibe=cozy");
-  assertStringIncludes(await text("/surprise?mood=dark&length=any&era=any"), "nothing fits all three");
+  assertStringIncludes(
+    await text("/surprise?mood=dark&length=any&era=any&fame=any&place=any"),
+    "nothing fits all of that",
+  );
 });
 
 Deno.test("the draw favours better matches but varies", async () => {

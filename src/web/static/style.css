@@ -275,7 +275,7 @@ a.button.primary:hover { filter: brightness(1.1); }
 #quiz .count { display: block; margin-bottom: .2rem; font-size: .85rem; font-weight: 400; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem; }
 .tile {
-  --tint: 255 194 58; position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: .15rem; min-height: 5.5rem;
+  --tint: 47 217 176; position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: .15rem; min-height: 5.5rem;
   padding: .9rem 1rem; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; overflow: hidden;
   background: linear-gradient(150deg, rgb(var(--tint) / .5), rgb(var(--tint) / .1) 70%), var(--surface);
   transition: transform .15s, border-color .15s, box-shadow .15s;
@@ -295,6 +295,23 @@ a.button.primary:hover { filter: brightness(1.1); }
 .tile[data-value="rush"] { --tint: 255 61 139; }
 .tile[data-value="dark"] { --tint: 140 130 170; }
 .tile[data-value="strange"] { --tint: 47 227 208; }
+.tile[data-value="good"] { --tint: 255 190 90; }
+.tile[data-value="absurd"] { --tint: 200 230 60; }
+.tile[data-value="love"] { --tint: 255 95 150; }
+.tile[data-value="heist"] { --tint: 230 180 70; }
+.tile[data-value="noir"] { --tint: 255 95 210; }
+.tile[data-value="think"] { --tint: 130 150 255; }
+.tile[data-value="slow"] { --tint: 110 200 190; }
+.tile[data-value="epic"] { --tint: 255 140 60; }
+.tile[data-value="future"] { --tint: 34 211 238; }
+.tile[data-value="young"] { --tint: 143 227 136; }
+.tile[data-value="road"] { --tint: 240 160 90; }
+/* the other questions: cool for short and old, warm for long and new */
+.tile[data-value="quick"], .tile[data-value="short"], .tile[data-value="golden"], .tile[data-value="classic"] { --tint: 34 211 238; }
+.tile[data-value="evening"], .tile[data-value="80s"], .tile[data-value="90s"], .tile[data-value="known"], .tile[data-value="english"] { --tint: 47 217 176; }
+.tile[data-value="long"], .tile[data-value="00s"], .tile[data-value="10s"], .tile[data-value="recent"], .tile[data-value="hidden"], .tile[data-value="subtitles"] { --tint: 143 227 136; }
+.tile[data-value="acclaimed"], .tile[data-value="notus"], .tile[data-value="fr"], .tile[data-value="jp"], .tile[data-value="kr"], .tile[data-value="in"] { --tint: 255 95 210; }
+.tile[data-value="any"] { --tint: 142 162 167; }
 #quiz .back { margin-top: 1rem; color: var(--muted); }
 .quiz-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1.5rem; color: var(--muted); }
 /* with the script: one question at a time */
