@@ -35,6 +35,7 @@ What has actually been built, decided and checked. Update it at the end of each 
      - Streaming services were built (per-service catalogues from TMDB's JustWatch data, a filter and a Settings section) and then removed by choice: the first fetch took minutes, and a link is enough.
      - Every card links to a JustWatch Canada search for the title ("Where to watch ↗").
    - **Porcupine and bolder colours** (2026-12-20): the name plays on *porc-épic*, so the icon is now a VHS tape with a porcupine's head, feet and a crest of quills in the label colours. The palette moved to deep indigo with neon magenta, orange and yellow (gradient buttons, brand and meters) and teal for selected states; headings are bigger.
+   - **Looks and a bolder layout** (2026-12-20): three themes in Settings > Look, kept in `user.db` and served as `/theme.css` (files in `static/themes/`): Sleeve (light, cream with red, orange, mustard and teal; the default), Neon (indigo with magenta to yellow) and Acid (charcoal, lime and cyan). Picks are cards with a tape-counter number (01, 02…); the top pick is larger with a gradient border; the page is wider and the heading bigger. Logo: three simpler ideas drawn (spiky tape, spiky reel, reel hedgehog), waiting for a choice.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions

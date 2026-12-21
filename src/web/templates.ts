@@ -1,6 +1,6 @@
 import type { IngestStatus } from "../app.ts";
 import type { Seen } from "../core/types.ts";
-import type { LetterboxdEntry } from "../db/user.ts";
+import type { LetterboxdEntry, Theme } from "../db/user.ts";
 import { norm, type Summary } from "../import/letterboxd.ts";
 import { imdbId, type Movie } from "../db/catalogue.ts";
 import type { Pick } from "../engine.ts";
@@ -27,6 +27,7 @@ function page(tab: Tab, title: string, body: Safe): string {
         <title>${title}</title>
         <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
         <link rel="stylesheet" href="/static/style.css">
+        <link rel="stylesheet" href="/theme.css">
         <script src="/static/app.js" type="module"></script>
       </head>
       <body>
@@ -551,6 +552,7 @@ export interface SettingsView {
   dismissed: number;
   hasTmdbToken: boolean;
   letterboxd: Summary | undefined;
+  theme: Theme;
 }
 
 export function settingsPage(v: SettingsView): string {
@@ -580,6 +582,7 @@ export function settingsPage(v: SettingsView): string {
         <form id="tmdb"
           class="inline"><input name="token" type="password" aria-label="TMDB token" placeholder="TMDB token" autocomplete="off" required><button type="submit">Save</button></form>
       </section>
+      ${lookSection(v.theme)}
       ${!first && letterboxdSection(v.letterboxd)}
       <section>
         <h2>Data</h2>
@@ -590,6 +593,29 @@ export function settingsPage(v: SettingsView): string {
       </section>
     `,
   );
+}
+
+const looks: [Theme, string, string][] = [
+  ["sleeve", "Sleeve", "Cream box, red and mustard"],
+  ["neon", "Neon", "Indigo, magenta to yellow"],
+  ["acid", "Acid", "Charcoal, lime and cyan"],
+];
+
+function lookSection(current: Theme): Safe {
+  return html`
+    <section id="look">
+      <h2>Look</h2>
+      <form class="looks" method="post"
+        action="/theme">${looks.map(([value, name, hint]) =>
+          html`
+            <label class="look"
+              data-look="${value}"><input type="radio" name="theme" value="${value}"${value === current && html`
+                checked
+              `}><span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span><b>${name}</b><span class="muted">${hint}</span></label>
+          `
+        )}<noscript><button type="submit">Use it</button></noscript></form>
+    </section>
+  `;
 }
 
 function letterboxdSection(s: Summary | undefined): Safe {
