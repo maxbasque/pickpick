@@ -212,3 +212,11 @@ Deno.test("language and country, and where to watch", async () => {
   assertStringIncludes(await text("/panel?like=113277"), "https://www.justwatch.com/ca/search?q=Collateral");
   assert(!page.includes("streaming"));
 });
+
+Deno.test("the IMDb rating starts blurred, behind a button", async () => {
+  const body = await text(`/panel?like=${HEAT}`);
+  assert(
+    /<button type="button" class="imdb" aria-pressed="false" aria-label="Show the IMDb rating">IMDb <b aria-hidden="true">\s*7\.5\s*<\/b>/
+      .test(body),
+  );
+});

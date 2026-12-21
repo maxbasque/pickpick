@@ -283,6 +283,17 @@ function showSlider(slider, moved) {
   }
 }
 
+// ---- the IMDb rating, blurred until clicked ---------------------------------------
+
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".imdb");
+  if (!b) return;
+  const shown = b.getAttribute("aria-pressed") !== "true";
+  b.setAttribute("aria-pressed", String(shown));
+  b.setAttribute("aria-label", shown ? "Hide the IMDb rating" : "Show the IMDb rating");
+  b.querySelector("b").toggleAttribute("aria-hidden", !shown);
+});
+
 // ---- seen, liked, don't suggest -------------------------------------------------
 
 document.addEventListener("click", async (e) => {

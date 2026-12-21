@@ -324,3 +324,11 @@ select option, select optgroup { background: var(--raised); color: var(--text-hi
 .actions .where:hover { color: var(--accent-ink); }
 
 .search input:focus { outline: none; border-color: var(--hot); box-shadow: 0 0 0 4px rgb(var(--hot-rgb) / .18); }
+
+/* the IMDb rating stays blurred until asked for, so it doesn't sway the choice */
+.facts .imdb { padding: 0 .3rem; margin-left: -.3rem; border: 0; border-radius: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.facts .imdb:hover { color: var(--text-hi); background: var(--raised); }
+.facts .imdb b { display: inline-block; font-weight: 400; filter: blur(5px); transition: filter .25s; user-select: none; }
+.facts .imdb[aria-pressed="true"] { background: none; color: var(--muted); border: 0; }
+.facts .imdb[aria-pressed="true"] b { filter: none; color: var(--text-hi); font-weight: 600; user-select: auto; }
+@media (prefers-reduced-motion: reduce) { .facts .imdb b { transition: none; } }

@@ -36,6 +36,7 @@ What has actually been built, decided and checked. Update it at the end of each 
      - Every card links to a JustWatch Canada search for the title ("Where to watch ↗").
    - **Porcupine and bolder colours** (2026-12-20): the name plays on *porc-épic*, so the icon is now a VHS tape with a porcupine's head, feet and a crest of quills in the label colours. The palette moved to deep indigo with neon magenta, orange and yellow (gradient buttons, brand and meters) and teal for selected states; headings are bigger.
    - **Acid look and a bolder layout** (2026-12-20): three looks were tried (a light cream one, an indigo neon one, a charcoal one); Acid was kept as the only one: charcoal, a cyan-to-soft-green gradient (the lime was toned down), pink for what's selected. Picks are cards with a tape-counter number (01, 02…); the top pick is larger with a gradient border; the page is wider and the heading bigger. Logo: after comparing a spiky tape, a spiky reel and a reel porcupine, then six versions of the reel, the plain spiky reel (B1) was chosen: a cream film reel ringed with 22 quills in cyan, mint and green on a charcoal tile.
+   - **Hidden IMDb rating** (2026-12-20): each card's IMDb score is blurred until clicked, so it doesn't sway the pick; clicking again hides it.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions
