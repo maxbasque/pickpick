@@ -47,8 +47,14 @@ export class Builder {
   link(id: number, mlId: number) {
     this.#insert("UPDATE movie SET ml_id = ? WHERE id = ?")(mlId, id);
   }
-  describe(id: number, poster: string | null, overview: string) {
-    this.#insert("UPDATE movie SET poster = ?, overview = ? WHERE id = ?")(poster, overview || null, id);
+  describe(id: number, poster: string | null, overview: string, language: string | null, countries: string[]) {
+    this.#insert("UPDATE movie SET poster = ?, overview = ?, language = ? WHERE id = ?")(
+      poster,
+      overview || null,
+      language,
+      id,
+    );
+    for (const c of countries) this.#insert("INSERT INTO movie_country (movie_id, country) VALUES (?, ?)")(id, c);
   }
   person(id: number, name: string, weight: number) {
     this.#insert("INSERT INTO person (id, name, weight) VALUES (?, ?, ?)")(id, name, weight);

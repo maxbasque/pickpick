@@ -11,8 +11,18 @@ CREATE TABLE movie (
   votes          INTEGER NOT NULL,
   ml_id          INTEGER,
   poster         TEXT,                -- path on TMDB's image server
-  overview       TEXT
+  overview       TEXT,
+  language       TEXT                 -- ISO 639-1 of the original, from TMDB
 ) STRICT;
+CREATE INDEX movie_language ON movie (language);
+
+-- where a movie is from, ISO 3166-1, from TMDB
+CREATE TABLE movie_country (
+  movie_id INTEGER NOT NULL REFERENCES movie (id),
+  country  TEXT NOT NULL,
+  PRIMARY KEY (movie_id, country)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX movie_country_country ON movie_country (country, movie_id);
 
 CREATE TABLE person (
   id     INTEGER PRIMARY KEY,

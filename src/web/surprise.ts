@@ -62,6 +62,7 @@ export const DRAWN = 3;
 export interface Answers {
   chosen: Choice[]; // one per question, in order
   unseen: boolean;
+  stream: boolean; // only on the user's services
   seed: number;
 }
 
@@ -73,6 +74,7 @@ export function readAnswers(p: URLSearchParams): Answers | undefined {
   return {
     chosen: chosen as Choice[],
     unseen: p.get("new") !== "0",
+    stream: p.get("stream") === "1",
     seed: Number.isInteger(seed) && seed > 0 ? seed : 1,
   };
 }
@@ -83,13 +85,18 @@ export function asParams(a: Answers): URLSearchParams {
   const p = new URLSearchParams();
   for (const c of a.chosen) for (const [k, v] of Object.entries(c.params)) p.set(k, v);
   if (a.unseen) p.set("mode", "new");
+  if (a.stream) p.set("stream", "1");
   return p;
 }
 
-export function surprise(a: Answers, engine: Engine): { request: Request; picks: Pick[] } {
+export function surprise(
+  a: Answers,
+  engine: Engine,
+  onMyServices?: () => Set<number> | undefined,
+): { request: Request; picks: Pick[] } {
   const p = asParams(a);
   p.set("n", String(POOL));
-  const request = readRequest(p, engine);
+  const request = readRequest(p, engine, onMyServices);
   return { request, picks: draw(engine.recommend(request.query), DRAWN, a.seed) };
 }
 

@@ -16,6 +16,8 @@ export interface TmdbMovie {
   keywords: string[];
   poster: string | null;
   overview: string;
+  language: string | null; // ISO 639-1 of the original version; TMDB says cn for Cantonese
+  countries: string[]; // ISO 3166-1, where it's from
 }
 
 export class TmdbCache {
@@ -43,8 +45,13 @@ export class TmdbCache {
     this.#db.prepare("INSERT OR REPLACE INTO movie (id, fetched_at, data) VALUES (?, ?, ?)")
       .run(id, now, movie && JSON.stringify(movie));
   }
+  // missing lists the ids not looked up yet, or looked up before the cache
+  // kept language and country.
   missing(ids: number[]): number[] {
-    const have = new Set(this.#db.prepare("SELECT id FROM movie").all().map((r) => r.id as number));
+    const have = new Set(
+      this.#db.prepare(`SELECT id FROM movie WHERE data IS NULL OR data LIKE '%"language":%'`).all()
+        .map((r) => r.id as number),
+    );
     return ids.filter((id) => !have.has(id));
   }
   *all(): Iterable<[number, TmdbMovie]> {
@@ -123,6 +130,9 @@ async function lookUp(id: number, opts: FetchOptions): Promise<TmdbMovie | null>
 
 class BadToken extends Error {}
 
+const codes = (list: unknown): string[] =>
+  Array.isArray(list) ? [...new Set(list.filter((c) => typeof c === "string" && /^[A-Z]{2}$/.test(c)))] : [];
+
 // deno-lint-ignore no-explicit-any
 function trim(m: any): TmdbMovie {
   const names = (list: unknown) => (Array.isArray(list) ? list.map((x) => String(x.name)) : []);
@@ -132,5 +142,14 @@ function trim(m: any): TmdbMovie {
     keywords: names(m.keywords?.keywords).map((k) => k.trim().toLowerCase()),
     poster: typeof m.poster_path === "string" ? m.poster_path : null,
     overview: typeof m.overview === "string" ? m.overview : "",
+    language: typeof m.original_language === "string" && /^[a-z]{2}$/.test(m.original_language) &&
+        m.original_language !== "xx"
+      ? m.original_language
+      : null,
+    countries: codes(m.origin_country).length > 0 ? codes(m.origin_country) : codes(
+      Array.isArray(m.production_countries)
+        ? m.production_countries.map((c: { iso_3166_1?: unknown }) => c.iso_3166_1)
+        : [],
+    ),
   };
 }

@@ -47,6 +47,11 @@ export function fixture(path: string) {
     for (const [g, c] of mergeGenres({ imdb: genres })) db.genre(id, g, c);
     db.credit(id, director, "director", 0);
     if (scores) db.genome(id, new Uint8Array(scores));
+    // the French ones are from France; Alien is British and American; Heathers is unknown to TMDB
+    const french = id === 62229 || id === 211915;
+    if (id !== 114000) {
+      db.describe(id, null, "", french ? "fr" : "en", french ? ["FR"] : id === 78748 ? ["GB", "US"] : ["US"]);
+    }
   }
   db.userTag(15398776, 2, 3);
   db.userTag(15398776, 8, 13);

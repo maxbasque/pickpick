@@ -44,6 +44,21 @@ Deno.test("people, years and genres filter", () => {
   assertEquals(titles({ genres: ["Horror"] }), ["Alien"]);
 });
 
+Deno.test("language and country filter, either way", () => {
+  const all = titles({ count: 20 });
+  assertEquals(titles({ language: { code: "fr", not: false }, count: 20 }).sort(), ["Amélie", "Le Samouraï"]);
+  const notEnglish = titles({ language: { code: "en", not: true }, count: 20 });
+  assertEquals(notEnglish.sort(), ["Amélie", "Le Samouraï"]); // unknown language is neither
+  assertEquals(titles({ country: { code: "GB", not: false }, count: 20 }), ["Alien"]);
+  const notUs = titles({ country: { code: "US", not: true }, count: 20 });
+  assertEquals(notUs.sort(), ["Amélie", "Le Samouraï"]);
+  assert(all.includes("Heathers at the Beach"));
+});
+
+Deno.test("only keeps to the movies given", () => {
+  assertEquals(titles({ only: new Set([113277, 78748]), count: 20 }).sort(), ["Alien", "Heat"]);
+});
+
 Deno.test("rating, fame and genres left out filter", () => {
   const all = titles({ count: 20 });
   assertEquals(titles({ minRating: 9, count: 20 }), ["The Godfather"]);

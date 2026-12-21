@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 // SCHEMA_VERSION goes up whenever schema.sql changes; an older file has to be
 // rebuilt by the ingest.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface Movie {
   id: number;
@@ -101,6 +101,18 @@ export class Catalogue {
   titles(): { id: number; title: string; originalTitle: string; year: number | null; votes: number }[] {
     return this.db.prepare("SELECT id, title, original_title AS originalTitle, year, votes FROM movie").all() as // deno-lint-ignore no-explicit-any
     any[];
+  }
+
+  // languages and countries list what the catalogue has, the most common first.
+  languages(): { code: string; movies: number }[] {
+    return this.db.prepare(
+      "SELECT language AS code, count(*) AS movies FROM movie WHERE language IS NOT NULL GROUP BY 1 ORDER BY 2 DESC",
+    ).all() as unknown as { code: string; movies: number }[];
+  }
+  countries(): { code: string; movies: number }[] {
+    return this.db.prepare(
+      "SELECT country AS code, count(*) AS movies FROM movie_country GROUP BY 1 ORDER BY 2 DESC",
+    ).all() as unknown as { code: string; movies: number }[];
   }
 
   person(id: number): Person | undefined {

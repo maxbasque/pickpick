@@ -28,6 +28,7 @@ export interface Pick extends Movie {
   vibe: string[]; // wanted tags that apply strongly
   seen?: Seen;
   lessCertain: boolean; // judged from a few user tags, not the Tag Genome
+  services?: { name: string; logo: string | null }[]; // which of the user's streaming services have it
 }
 
 // KEYWORD is how strongly one TMDB keyword applies: about as much as a tag two
@@ -123,6 +124,16 @@ export class Engine {
       add("votes < ?", FAME.hidden);
       add("rating >= ?", FAME.gemRating);
     }
+    if (q.language) {
+      // a movie whose language TMDB doesn't know is neither in nor out
+      where.push(q.language.not ? "language IS NOT NULL AND language <> ?" : "language = ?");
+      args.push(q.language.code);
+    }
+    if (q.country) {
+      where.push(`id ${q.country.not ? "NOT IN" : "IN"} (SELECT movie_id FROM movie_country WHERE country = ?)`);
+      args.push(q.country.code);
+      if (q.country.not) where.push("id IN (SELECT movie_id FROM movie_country)");
+    }
     // a genre most sources agree on; one source's say-so doesn't rule a movie out
     for (const g of q.notGenres ?? []) {
       where.push("id NOT IN (SELECT movie_id FROM movie_genre WHERE genre = ? AND confidence >= 0.5)");
@@ -133,10 +144,11 @@ export class Engine {
         GROUP BY movie_id HAVING count(DISTINCT person_id) >= ?)`);
       args.push(...q.people, q.everyone ? new Set(q.people).size : 1);
     }
-    return this.catalogue.db.prepare(
+    const rows = this.catalogue.db.prepare(
       `SELECT id, title, original_title AS originalTitle, year, runtime, rating, votes, poster, overview FROM movie
        ${where.length > 0 ? "WHERE " + where.join(" AND ") : ""}`,
     ).all(...args) as unknown as Row[];
+    return q.only ? rows.filter((m) => q.only!.has(m.id)) : rows;
   }
 
   #confidence(movie: number, genre: string): number {

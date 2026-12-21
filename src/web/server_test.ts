@@ -201,3 +201,35 @@ Deno.test("the draw favours better matches but varies", async () => {
   const three = draw(picks, 3, 5) as { id: number }[];
   assertEquals(new Set(three.map((p) => p.id)).size, 3);
 });
+
+Deno.test("language, country and my streaming services", async () => {
+  // the dropdowns offer the common ones first, with a way to leave English out
+  const page = await text("/?lang=fr");
+  for (const s of ["Anything but English", "Anywhere but the US", "French"]) assertStringIncludes(page, s);
+  assert(/<option value="fr"\s+selected\s*>French/.test(page));
+  assertStringIncludes(await text("/panel?lang=fr"), "Amélie");
+  assert(!(await text("/panel?country=-US")).includes(">Heat<"));
+  // without services chosen, the page offers to choose them and stream=1 is ignored
+  assertStringIncludes(page, "/settings#streaming");
+  assertStringIncludes(await text("/panel?stream=1&genre=Crime"), "Heat");
+
+  const send = (body: URLSearchParams) =>
+    handler(new Request(base + "/streaming", { method: "POST", body, headers: { "sec-fetch-site": "same-origin" } }));
+  assertEquals((await send(new URLSearchParams("region=Canada&service=8"))).status, 400);
+  // no token saved in this test, so nothing is fetched
+  try {
+    Deno.removeSync(off.secrets);
+  } catch { /* none */ }
+  const saved = await send(new URLSearchParams("region=CA&service=8&service=230"));
+  assertEquals([saved.status, saved.headers.get("location")], [303, "/settings#streaming"]);
+  assertEquals(app.user.streaming(), { region: "CA", services: [8, 230] });
+  app.streaming.saveServices("CA", [{ id: 8, name: "Netflix", logo: null }, { id: 230, name: "Crave", logo: null }]);
+  app.streaming.replace("CA", 230, [HEAT]);
+  const on = await text("/panel?stream=1");
+  assertStringIncludes(on, ">Heat<");
+  assert(!on.includes("Collateral"));
+  for (const s of ["Stream on", "Crave", "JustWatch"]) assertStringIncludes(on, s);
+  assertStringIncludes(await text("/"), "On my services");
+  assertStringIncludes(await text("/surprise"), "Only what's on my services");
+  app.user.setStreaming("CA", []);
+});

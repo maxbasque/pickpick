@@ -65,7 +65,14 @@ Deno.test("the sources become a catalogue", async () => {
   };
   const path = `${dir}/movies.db`;
   const cache = new TmdbCache(":memory:");
-  const about = { tmdbId: 949, genres: ["Crime", "TV Movie"], poster: "/p.jpg", overview: "Cops and robbers." };
+  const about = {
+    tmdbId: 949,
+    genres: ["Crime", "TV Movie"],
+    poster: "/p.jpg",
+    overview: "Cops and robbers.",
+    language: "en",
+    countries: ["US", "CA"],
+  };
   cache.put(113277, { ...about, keywords: ["heist", "rare keyword"] });
   cache.put(3, { ...about, keywords: [] }); // not in the catalogue
   await build(files, path, 1000, undefined, cache);
@@ -94,7 +101,8 @@ Deno.test("the sources become a catalogue", async () => {
   assertEquals(all("SELECT name, users FROM user_tag JOIN tag ON id = tag_id"), [["heist", 2]]);
   assertEquals(all("SELECT name FROM keyword JOIN tag ON id = tag_id"), [["heist"]]);
   assertEquals(all("SELECT genre FROM genre_source WHERE source = 'tmdb'"), [["Crime"]]);
-  assertEquals(all("SELECT poster, overview FROM movie"), [["/p.jpg", "Cops and robbers."]]);
+  assertEquals(all("SELECT poster, overview, language FROM movie"), [["/p.jpg", "Cops and robbers.", "en"]]);
+  assertEquals(all("SELECT country FROM movie_country ORDER BY country"), [["CA"], ["US"]]);
   assertEquals([...all("SELECT scores FROM genome")[0][0]], [255, 26]);
   c.close();
 });
@@ -200,7 +208,14 @@ Deno.test("TMDB lookups retry, remember and expire", async () => {
     if (req.headers.get("authorization") !== "Bearer good") return new Response(null, { status: 401 });
     if (id === "tt0000002") return new Response(null, { status: 404 });
     if (asked.length === 1) return new Response(null, { status: 503 });
-    return Response.json({ id: 949, genres: [{ name: "Crime" }], keywords: { keywords: [{ name: "Heist " }] } });
+    return Response.json({
+      id: 949,
+      genres: [{ name: "Crime" }],
+      keywords: { keywords: [{ name: "Heist " }] },
+      original_language: "fr",
+      origin_country: [],
+      production_countries: [{ iso_3166_1: "FR" }, { iso_3166_1: "IT" }],
+    });
   });
   const base = `http://127.0.0.1:${server.addr.port}`;
   const cache = new TmdbCache(":memory:");
@@ -209,9 +224,20 @@ Deno.test("TMDB lookups retry, remember and expire", async () => {
   assertEquals(await fetchMissing(cache, [1, 2], { token: "good", base, perSecond: 1000 }), 2);
   assertEquals(asked.length, 3); // one retry
   assertEquals([...cache.all()], [
-    [1, { tmdbId: 949, genres: ["Crime"], keywords: ["heist"], poster: null, overview: "" }],
+    [1, {
+      tmdbId: 949,
+      genres: ["Crime"],
+      keywords: ["heist"],
+      poster: null,
+      overview: "",
+      language: "fr",
+      countries: ["FR", "IT"], // no origin given, so where it was made
+    }],
   ]);
   assertEquals(cache.missing([1, 2, 3]), [3]); // a 404 is an answer too
+  // looked up before language and country were kept: asked again
+  cache.put(4, { tmdbId: 1, genres: [], keywords: [], poster: null, overview: "" } as never);
+  assertEquals(cache.missing([1, 4]), [4]);
   cache.expire(Date.now() + (MAX_AGE_DAYS + 1) * 864e5);
   assertEquals(cache.missing([1, 2]), [1, 2]);
   cache.close();

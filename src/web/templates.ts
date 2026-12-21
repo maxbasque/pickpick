@@ -6,6 +6,8 @@ import { imdbId, type Movie } from "../db/catalogue.ts";
 import type { Pick } from "../engine.ts";
 import { html, type Safe } from "./html.ts";
 import { asksSomething, type Chip, MAX_PICKS, PICKS, type Request } from "./query.ts";
+import type { Place } from "../core/types.ts";
+import { popularFirst, type Region, type Service } from "../streaming.ts";
 import { type Answers, asParams, newSeed, questions } from "./surprise.ts";
 
 type Tab = "pick" | "surprise" | "seen" | "settings";
@@ -45,7 +47,20 @@ function page(tab: Tab, title: string, body: Safe): string {
 
 // ---- finding a movie ----------------------------------------------------------
 
-export function findPage(r: Request, picks: Pick[], examples: { href: string; text: string }[]): string {
+// FindExtras is what the filters offer beyond the request itself.
+export interface FindExtras {
+  languages: { code: string; movies: number }[];
+  countries: { code: string; movies: number }[];
+  region: string; // the user's streaming region
+  hasServices: boolean;
+}
+
+export function findPage(
+  r: Request,
+  picks: Pick[],
+  examples: { href: string; text: string }[],
+  x: FindExtras,
+): string {
   const q = r.query;
   const mode = (value: string, text: string) =>
     html`<label><input type="radio" name="mode" value="${value}"${
@@ -79,6 +94,12 @@ export function findPage(r: Request, picks: Pick[], examples: { href: string; te
           "known",
           "Well known",
         )}${fame("hidden", "Hidden gems")}</fieldset>
+        ${x.hasServices
+          ? html`<fieldset class="modes"><legend class="sr">Where to watch</legend>${streamChoice(q, "", "Anywhere")}${
+            streamChoice(q, "1", "On my services")
+          }</fieldset>`
+          : html`<a class="add-services" href="/settings#streaming">+ Your streaming services</a>`}
+        <span class="places">${languageSelect(q, x)}${countrySelect(q, x)}</span>
         <div class="sliders">${yearSlider(q)}${runtimeSlider(q)}${ratingSlider(q)}</div>
         <span id="rewind" aria-hidden="true">${reels}<span>Rewinding…</span></span>
       </form>
@@ -212,6 +233,88 @@ const reels = html`
     )}<rect class="tape" x="12" y="20" width="40" height="2"/></svg>
 `;
 
+// ---- language and country ----
+
+const languageNames = new Intl.DisplayNames(["en"], { type: "language" });
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+// TMDB's own codes, and countries that are gone
+const oddLanguages: Record<string, string> = { cn: "Cantonese", zh: "Mandarin" };
+const oddCountries: Record<string, string> = {
+  SU: "Soviet Union",
+  XC: "Czechoslovakia",
+  XG: "East Germany",
+  YU: "Yugoslavia",
+  CS: "Serbia and Montenegro",
+};
+const displayName = (names: Intl.DisplayNames, code: string) => {
+  try {
+    return names.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+export const languageName = (code: string) => oddLanguages[code] ?? displayName(languageNames, code);
+export const countryName = (code: string) => oddCountries[code] ?? displayName(regionNames, code);
+
+// a short list of the most common first, so English and the like are at the
+// top, then everything with a few movies, by name
+const COMMON = 12, FEW = 5;
+
+function placeSelect(
+  name: string,
+  label: string,
+  current: Place | undefined,
+  list: { code: string; movies: number }[],
+  nameOf: (code: string) => string,
+  first: { value: string; text: string }[],
+  all: string,
+): Safe {
+  const value = current ? (current.not ? "-" : "") + current.code : "";
+  const option = (v: string, text: string) =>
+    html`
+      <option value="${v}" ${v === value && html`
+        selected
+      `}>${text}</option>
+    `;
+  const common = list.slice(0, COMMON).map((l) => l.code);
+  const rest = list.filter((l) => l.movies >= FEW && !common.includes(l.code))
+    .map((l) => ({ code: l.code, name: nameOf(l.code) })).sort((a, b) => a.name.localeCompare(b.name));
+  // whatever's in the address is offered, even if it's rare
+  const odd = value !== "" && ![...first.map((f) => f.value), ...common, ...rest.map((r) => r.code)].includes(value);
+  return html`
+    <label
+      class="select"><span>${label}</span><select name="${name}">${option("", "Any")}${odd &&
+        option(value, (current!.not ? "Not " : "") + nameOf(current!.code))}<optgroup label="Most common">${first.map((
+          f,
+        ) => option(f.value, f.text))}${common.map((c) =>
+          option(c, nameOf(c))
+        )}</optgroup><optgroup label="${all}">${rest.map((r) => option(r.code, r.name))}</optgroup></select></label>
+  `;
+}
+
+const languageSelect = (q: Request["query"], x: FindExtras) =>
+  placeSelect("lang", "Language", q.language, x.languages, languageName, [
+    { value: "-en", text: "Anything but English" },
+  ], "All languages");
+
+function countrySelect(q: Request["query"], x: FindExtras): Safe {
+  // the user's own country leads
+  const home = x.countries.find((c) => c.code === x.region);
+  const list = home ? [home, ...x.countries.filter((c) => c !== home)] : x.countries;
+  return placeSelect("country", "From", q.country, list, countryName, [
+    { value: "-US", text: "Anywhere but the US" },
+  ], "All countries");
+}
+
+function streamChoice(q: Request["query"], value: string, text: string): Safe {
+  const on = q.only !== undefined;
+  return html`<label><input type="radio" name="stream" value="${value}"${
+    (value === "1") === on && html`
+      checked
+    `
+  }><span>${text}</span></label>`;
+}
+
 const chipText: Record<Chip["kind"], string> = { like: "like ", with: "with ", genre: "", vibe: "", not: "no " };
 
 // panel is what changes with each request: the chips and the picks.
@@ -239,7 +342,9 @@ export function panel(r: Request, picks: Pick[], examples: { href: string; text:
       ? intro(examples)
       : picks.length === 0
       ? nothing(r)
-      : html`${picks.map((p, i) => card(p, r, i >= r.query.count - PICKS))}${more}`
+      : html`${picks.map((p, i) => card(p, r, i >= r.query.count - PICKS))}${more}${
+        (r.query.only || picks.some((p) => p.services?.length)) && justWatch
+      }`
   }`;
 }
 
@@ -258,6 +363,13 @@ function nothing(r: Request): Safe {
 const sourceNames: Record<string, string> = { imdb: "IMDb", movielens: "MovieLens", tmdb: "TMDB" };
 
 const POSTERS = "https://image.tmdb.org/t/p/w342";
+const LOGOS = "https://image.tmdb.org/t/p/w92";
+
+// TMDB's terms: where-to-watch data must credit JustWatch
+const justWatch = html`
+  <p
+    class="muted justwatch">Streaming data from <a href="https://www.justwatch.com" target="_blank" rel="noreferrer">JustWatch</a>, through TMDB.</p>
+`;
 
 // what each part of the score is called, in the order they're shown
 const scoreNames: [keyof Pick["scores"], string][] = [
@@ -333,10 +445,22 @@ ${line("Genre", genres)}
 ${line("With", p.people.map((x) => add("with", String(x.id), `${x.name} (${x.roles.join(", ")})`)))}
 ${line("Vibe", p.vibe.map((t) => add("vibe", t, t)))}
 ${line("In common", p.shared.map((t) => add("vibe", t, t)))}
+${
+    p.services && p.services.length > 0 &&
+    html`<p class="streams"><span class="why">Stream on</span> ${
+      p.services.map((s) =>
+        html`<span class="service">${
+          s.logo && html`<img src="${LOGOS + s.logo}" alt="" width="22" height="22" loading="lazy">`
+        }${s.name}</span>`
+      )
+    }</p>`
+  }
 ${p.lessCertain && html`<p class="muted">Less certain: few people have described this one.</p>`}
 <div class="actions"><button type="button" class="tag more-like" data-add="like" data-value="${p.id}">More like this</button>${
     seenButtons(p.seen)
-  }<button type="button" data-do="dismiss">Don't suggest</button></div>
+  }<button type="button" data-do="dismiss">Don't suggest</button><a class="where" href="https://www.justwatch.com/${
+    (r.region ?? "CA").toLowerCase()
+  }/search?q=${encodeURIComponent(p.title)}" target="_blank" rel="noreferrer">Where to watch ↗</a></div>
 </div></article>`;
 }
 
@@ -351,8 +475,12 @@ function seenButtons(seen: Seen | undefined): Safe {
 
 // ---- surprise me --------------------------------------------------------------
 
-export function surprisePage(answers: Answers | undefined, result?: { request: Request; picks: Pick[] }): string {
-  if (!answers || !result) return page("surprise", "Surprise me · PickPick", quiz());
+export function surprisePage(
+  answers: Answers | undefined,
+  result: { request: Request; picks: Pick[] } | undefined,
+  hasServices: boolean,
+): string {
+  if (!answers || !result) return page("surprise", "Surprise me · PickPick", quiz(hasServices));
   const all = asParams(answers);
   const again = new URLSearchParams(all);
   again.delete("mode");
@@ -373,13 +501,15 @@ export function surprisePage(answers: Answers | undefined, result?: { request: R
         <a href="/surprise">Start over</a>
       </div>
       <div id="surprise-results" data-base="${all.toString()}">${result.picks.length > 0
-        ? result.picks.map((p) => card(p, result.request, true))
+        ? html`${result.picks.map((p) => card(p, result.request, true))}${
+          (answers.stream || result.picks.some((p) => p.services?.length)) && justWatch
+        }`
         : html`<p class="muted">Be kind, rewind: nothing fits all three. <a href="/surprise">Try other answers</a>.</p>`}</div>
     `,
   );
 }
 
-function quiz(): Safe {
+function quiz(hasServices: boolean): Safe {
   return html`
     <h1>Surprise me</h1>
     <p
@@ -404,7 +534,8 @@ ${
         }
 </fieldset>`
       )}
-      <p class="quiz-end"><label><input type="checkbox" name="new" value="0"> Include movies I've seen</label>
+      <p class="quiz-end"><span class="checks"><label><input type="checkbox" name="new" value="0"> Include movies I've seen</label>${hasServices &&
+        html`<label><input type="checkbox" name="stream" value="1"> Only what's on my services</label>`}</span>
       <button class="primary" type="submit">Spin</button></p>
     </form>
   `;
@@ -458,6 +589,16 @@ export interface SettingsView {
   dismissed: number;
   hasTmdbToken: boolean;
   letterboxd: Summary | undefined;
+  streaming: StreamingView;
+}
+
+export interface StreamingView {
+  region: string;
+  chosen: number[];
+  regions: Region[];
+  services: Service[]; // in the region
+  updated: number | undefined; // the oldest of the chosen services' lists
+  status: IngestStatus;
 }
 
 export function settingsPage(v: SettingsView): string {
@@ -487,6 +628,7 @@ export function settingsPage(v: SettingsView): string {
         <form id="tmdb"
           class="inline"><input name="token" type="password" aria-label="TMDB token" placeholder="TMDB token" autocomplete="off" required><button type="submit">Save</button></form>
       </section>
+      ${!first && v.hasTmdbToken && streamingSection(v.streaming)}
       ${!first && letterboxdSection(v.letterboxd)}
       <section>
         <h2>Data</h2>
@@ -497,6 +639,64 @@ export function settingsPage(v: SettingsView): string {
       </section>
     `,
   );
+}
+
+// popular regions first in the list
+const REGIONS = ["CA", "US", "GB", "FR", "AU", "DE", "IE", "NZ", "BE", "CH", "ES", "IT", "NL", "MX", "BR", "JP"];
+
+function streamingSection(v: StreamingView): Safe {
+  const { popular, rest } = popularFirst(v.services);
+  const box = (s: Service) =>
+    html`
+      <label
+        class="service-choice"><input type="checkbox" name="service" value="${s.id}"${v.chosen.includes(s.id) && html`
+          checked
+        `}>${s.logo && html`<img src="${LOGOS + s.logo}" alt="" width="28" height="28" loading="lazy">`}<span>${s
+          .name}</span></label>
+    `;
+  const region = (r: Region) =>
+    html`
+      <option value="${r.code}" ${r.code === v.region && html`
+        selected
+      `}>${r.name}</option>
+    `;
+  const regions = v.regions.length > 0 ? v.regions : [{ code: v.region, name: countryName(v.region) }];
+  const top = REGIONS.flatMap((c) => regions.filter((r) => r.code === c));
+  return html`<section id="streaming">
+<h2>Streaming services</h2>
+<p>Pick what you subscribe to, and “On my services” on the Find page keeps to what they're showing. Each service's list is renewed every week.</p>
+<form method="post" action="/streaming">
+<label class="select"><span>Country</span><select name="region" id="stream-region">${
+    top.map(region)
+  }<optgroup label="All countries">${
+    regions.filter((r) => !REGIONS.includes(r.code)).map(region)
+  }</optgroup></select></label>
+${
+    v.services.length === 0 ? html`<p class="muted">The list of services is on its way. Reload in a moment.</p>` : html`
+      <div class="service-grid">${popular.map(box)}</div>
+      <details>
+        <summary>More services (${rest.length})</summary>
+        <div class="service-grid">${rest.map(box)}</div>
+      </details>
+    `
+  }
+<p><button class="primary" type="submit">Save</button></p>
+</form>
+<div id="stream-status">${streamingStatus(v)}</div>
+${justWatch}
+</section>`;
+}
+
+export function streamingStatus(v: Omit<StreamingView, "region" | "regions" | "services">): Safe {
+  if (v.status.running) {
+    return html`<p class="working" data-running><span class="spinner" aria-hidden="true"></span>${v.status.stage}</p>`;
+  }
+  return html`${v.status.error && html`<p class="error">That didn't work: ${v.status.error}</p>`}${
+    v.chosen.length > 0 && v.updated &&
+    html`<p class="muted">Lists from ${
+      new Date(v.updated).toISOString().slice(0, 10)
+    }. <button type="button" id="stream-refresh">Renew now</button></p>`
+  }`;
 }
 
 function letterboxdSection(s: Summary | undefined): Safe {

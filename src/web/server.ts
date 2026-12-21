@@ -12,8 +12,11 @@ import {
   seenPage,
   type SeenView,
   settingsPage,
+  streamingStatus,
+  type StreamingView,
   surprisePage,
 } from "./templates.ts";
+import type { Engine, Pick } from "../engine.ts";
 
 type Handler = (req: Request) => Response | Promise<Response>;
 
@@ -26,6 +29,38 @@ const MAX_UPLOAD = 50e6; // a Letterboxd export with years of diary is well unde
 // (DNS rebinding).
 export function routes(app: App): Handler {
   const files = loadStatic();
+  const onMyServices = () => app.onMyServices();
+  const hasServices = () => app.user.streaming().services.length > 0;
+  // which of the user's services each pick is on
+  const withServices = (picks: Pick[]) => {
+    const on = app.servicesOf(picks.map((p) => p.id));
+    for (const p of picks) p.services = on.get(p.id);
+    return picks;
+  };
+  // the languages and countries in the catalogue, counted once per catalogue
+  const places = new WeakMap<
+    Engine,
+    { languages: { code: string; movies: number }[]; countries: { code: string; movies: number }[] }
+  >();
+  const placesOf = (engine: Engine) => {
+    let p = places.get(engine);
+    if (!p) {
+      places.set(engine, p = { languages: engine.catalogue.languages(), countries: engine.catalogue.countries() });
+    }
+    return p;
+  };
+  const streamingView = (): StreamingView => {
+    const { region, services } = app.user.streaming();
+    const dates = services.map((id) => app.streaming.fetchedAt(region, id));
+    return {
+      region,
+      chosen: services,
+      regions: app.streaming.regions(),
+      services: app.streaming.services(region),
+      updated: dates.some((d) => d === undefined) ? undefined : Math.min(...(dates as number[])),
+      status: app.streamStatus,
+    };
+  };
 
   const get = (pathname: string, params: URLSearchParams): Response => {
     if (pathname.startsWith("/static/")) {
@@ -42,20 +77,32 @@ export function routes(app: App): Handler {
         dismissed: app.user.dismissed().length,
         hasTmdbToken: app.hasTmdbToken,
         letterboxd: app.letterboxdSummary(),
+        streaming: streamingView(),
       }));
     }
+    if (pathname === "/streaming/status") return page(streamingStatus(streamingView()).value);
     if (pathname === "/ingest") return page(ingestPanel(app.ingest, !engine).value);
     // everything else needs a catalogue
     if (!engine) return new Response(null, { status: 303, headers: { Location: "/settings" } });
 
     if (pathname === "/" || pathname === "/panel") {
-      const r = readRequest(params, engine);
-      const picks = asksSomething(r) ? engine.recommend(r.query) : [];
-      return page(pathname === "/" ? findPage(r, picks, examples) : panel(r, picks, examples).value);
+      const r = { ...readRequest(params, engine, onMyServices), region: app.user.streaming().region };
+      const picks = withServices(asksSomething(r) ? engine.recommend(r.query) : []);
+      if (pathname === "/panel") return page(panel(r, picks, examples).value);
+      return page(findPage(r, picks, examples, {
+        ...placesOf(engine),
+        region: app.user.streaming().region,
+        hasServices: hasServices(),
+      }));
     }
     if (pathname === "/surprise") {
       const answers = readAnswers(params);
-      return page(surprisePage(answers, answers && surprise(answers, engine)));
+      const result = answers && surprise(answers, engine, onMyServices);
+      if (result) {
+        withServices(result.picks);
+        result.request.region = app.user.streaming().region;
+      }
+      return page(surprisePage(answers, result, hasServices()));
     }
     if (pathname === "/suggest") {
       return Response.json(suggest((params.get("q") ?? "").slice(0, 100), engine), {
@@ -130,6 +177,20 @@ export function routes(app: App): Handler {
         app.user.matchLetterboxd(uri, id, "manual");
       } else app.user.matchLetterboxd(uri, null, fix[1] === "skip" ? "skipped" : "open");
       return see("/import");
+    }
+    if (pathname === "/streaming") {
+      const form = await req.formData();
+      const region = String(form.get("region") ?? "");
+      const services = form.getAll("service").map(Number);
+      if (!/^[A-Z]{2}$/.test(region) || services.some((s) => !Number.isInteger(s) || s <= 0) || services.length > 50) {
+        return httpError("that's not a country and a list of services", 400);
+      }
+      app.setStreaming(region, services);
+      return see("/settings#streaming");
+    }
+    if (pathname === "/streaming/refresh") {
+      app.refreshStreaming(true);
+      return done();
     }
     if (pathname === "/restore") {
       app.user.restoreDismissed();

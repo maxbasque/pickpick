@@ -178,7 +178,7 @@ async function loadGenres(
   });
   for (const [id, m] of tmdb) {
     movies.get(id)!.genres.tmdb = canonical("tmdb", m.genres);
-    db.describe(id, m.poster, m.overview);
+    db.describe(id, m.poster, m.overview, m.language ?? null, m.countries ?? []);
   }
   for (const [id, m] of movies) {
     for (const [source, list] of Object.entries(m.genres)) for (const g of list) db.genreSource(id, source, g);

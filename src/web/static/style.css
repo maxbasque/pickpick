@@ -273,3 +273,32 @@ a.button.primary:hover { background: #ecc387; }
 .spin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-bottom: 1.5rem; }
 #surprise-results .pick.fresh { animation-duration: .6s; }
 @media (prefers-reduced-motion: reduce) { #quiz.stepped .step.current { animation: none; } .tile, #spin span { transition: none; } }
+
+/* ---- language, country, streaming ---- */
+.places { display: flex; flex-wrap: wrap; gap: .75rem 1rem; }
+label.select { display: inline-flex; align-items: center; gap: .5rem; color: var(--muted); }
+select {
+  font: inherit; max-width: 14rem; padding: .35rem 2rem .35rem .7rem; color: var(--text-hi); cursor: pointer;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a39c94' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right .7rem center;
+  border: 1px solid var(--border); border-radius: 8px; -webkit-appearance: none; appearance: none;
+}
+select:hover { border-color: var(--muted); }
+select option, select optgroup { background: var(--raised); color: var(--text-hi); }
+.add-services { color: var(--muted); font-size: .92rem; text-decoration: none; }
+.add-services:hover { color: var(--accent); }
+
+.streams { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.service { display: inline-flex; align-items: center; gap: .4rem; padding: .1rem .55rem .1rem .15rem; font-size: .9rem; border-radius: 99px; background: var(--surface); color: var(--text-hi); }
+.service img { width: 22px; height: 22px; border-radius: 50%; }
+.justwatch { margin-top: 1.5rem; font-size: .88rem; }
+
+.service-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .5rem; margin: 1rem 0 .5rem; }
+.service-choice { display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; background: var(--surface); }
+.service-choice:hover { border-color: var(--muted); }
+.service-choice:has(:checked) { border-color: var(--accent); background: rgb(226 176 106 / .1); }
+.service-choice img { width: 28px; height: 28px; border-radius: 6px; }
+.service-choice input { accent-color: var(--accent); }
+.checks { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.checks input { accent-color: var(--accent); }
+.actions .where { align-self: center; margin-left: .3rem; font-size: .92rem; color: var(--muted); text-decoration: none; }
+.actions .where:hover { color: var(--accent); }
