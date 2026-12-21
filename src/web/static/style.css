@@ -332,3 +332,9 @@ select option, select optgroup { background: var(--raised); color: var(--text-hi
 .facts .imdb[aria-pressed="true"] { background: none; color: var(--muted); border: 0; }
 .facts .imdb[aria-pressed="true"] b { filter: none; color: var(--text-hi); font-weight: 600; user-select: auto; }
 @media (prefers-reduced-motion: reduce) { .facts .imdb b { transition: none; } }
+
+/* the director, right under the title */
+.director { margin: -.15rem 0 .35rem; color: var(--muted); font-size: 1.02rem; }
+.director button { font: inherit; font-weight: 600; color: var(--text-hi); background: none; border: 0; padding: 0; cursor: pointer; }
+.director button:hover { color: var(--accent-ink); text-decoration: underline; }
+.pick:first-of-type .director { font-size: 1.15rem; }

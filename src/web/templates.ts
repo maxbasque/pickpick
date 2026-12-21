@@ -398,6 +398,16 @@ ${
 <h2><a href="https://www.imdb.com/title/${
     imdbId(p.id)
   }/" target="_blank" rel="noreferrer">${p.title}</a> <span class="year">${p.year}</span></h2>
+${
+    p.directors.length > 0 &&
+    html`<p class="director">Directed by ${
+      p.directors.slice(0, 3).map((d, i) =>
+        html`${i > 0 && (i === p.directors.slice(0, 3).length - 1 ? " and " : ", ")}${
+          add("with", String(d.id), d.name)
+        }`
+      )
+    }</p>`
+  }
 <details class="score"><summary><meter min="0" max="1" value="${
     p.scores.total.toFixed(3)
   }"></meter><span class="match">${match}% match</span></summary>

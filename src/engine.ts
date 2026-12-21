@@ -23,6 +23,7 @@ export interface Pick extends Movie {
   overview: string | null;
   scores: Scores;
   people: { id: number; name: string; roles: string[] }[]; // of the ones asked for
+  directors: { id: number; name: string }[];
   genres: { name: string; confidence: number; sources: string[] }[];
   shared: string[]; // tags in common with the reference movies
   vibe: string[]; // wanted tags that apply strongly
@@ -308,6 +309,9 @@ export class Engine {
       ).all(c.id, id) as { name: string; role: string }[];
       return rows.length > 0 ? [{ id, name: rows[0].name, roles: rows.map((r) => r.role) }] : [];
     });
+    const directors = db.prepare(
+      "SELECT person.id, name FROM credit JOIN person ON person.id = person_id WHERE movie_id = ? AND role = 'director' ORDER BY ord",
+    ).all(c.id) as { id: number; name: string }[];
     const sources = db.prepare("SELECT source, genre FROM genre_source WHERE movie_id = ?").all(c.id) as {
       source: string;
       genre: string;
@@ -335,6 +339,7 @@ export class Engine {
     return {
       ...c,
       people,
+      directors,
       genres,
       shared: [...new Set(shared)].slice(0, 6),
       vibe: [...new Set(vibe)].slice(0, 6),

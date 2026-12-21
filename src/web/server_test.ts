@@ -220,3 +220,12 @@ Deno.test("the IMDb rating starts blurred, behind a button", async () => {
       .test(body),
   );
 });
+
+Deno.test("the director shows under the title, and adds them when clicked", async () => {
+  const body = await text(`/panel?genre=Crime`);
+  assert(
+    /<\/h2>\s*<p class="director">Directed by\s*<button[^>]*data-add="with" data-value="520"[^>]*>\s*Michael Mann\s*<\/button>/
+      .test(body),
+    body.slice(0, 3000),
+  );
+});
