@@ -50,25 +50,7 @@ export class UserData {
         movie_id     INTEGER,
         how          TEXT NOT NULL CHECK (how IN ('auto', 'tmdb', 'manual', 'open', 'skipped'))
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `);
-  }
-
-  // ---- settings ----
-
-  // streaming is the user's region and services, in the order they're listed.
-  streaming(): { region: string; services: number[] } {
-    const get = (k: string) =>
-      this.#db.prepare("SELECT value FROM setting WHERE key = ?").get(k)?.value as string | undefined;
-    return {
-      region: get("streaming.region") ?? "CA",
-      services: (get("streaming.services") ?? "").split(",").filter((s) => /^\d+$/.test(s)).map(Number),
-    };
-  }
-  setStreaming(region: string, services: number[]) {
-    const set = this.#db.prepare("INSERT OR REPLACE INTO setting (key, value) VALUES (?, ?)");
-    set.run("streaming.region", region);
-    set.run("streaming.services", services.join(","));
   }
 
   seen(): Map<number, Seen> {

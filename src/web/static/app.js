@@ -389,29 +389,6 @@ $("#seen-list")?.addEventListener("click", async (e) => {
 
 // ---- settings -------------------------------------------------------------------
 
-// streaming: changing country saves at once, so its services can be listed;
-// while lists are fetched, the status line follows along
-$("#stream-region")?.addEventListener("change", (e) => e.target.form.requestSubmit());
-const streamStatus = $("#stream-status");
-if (streamStatus) {
-  const follow = async () => {
-    if (!streamStatus.querySelector("[data-running]")) return;
-    while (streamStatus.querySelector("[data-running]")) {
-      await new Promise((r) => setTimeout(r, 1000));
-      await swap("#stream-status", "/streaming/status");
-    }
-    // the services or their dates may have changed
-    if (!streamStatus.querySelector(".error")) location.reload();
-  };
-  streamStatus.addEventListener("click", async (e) => {
-    if (!e.target.closest("#stream-refresh")) return;
-    await post("/streaming/refresh").catch((err) => say("That didn't work: " + err.message));
-    await swap("#stream-status", "/streaming/status");
-    follow();
-  });
-  follow();
-}
-
 const ingest = $("#ingest");
 if (ingest) {
   const watch = async () => {

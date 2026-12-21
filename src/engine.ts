@@ -28,7 +28,6 @@ export interface Pick extends Movie {
   vibe: string[]; // wanted tags that apply strongly
   seen?: Seen;
   lessCertain: boolean; // judged from a few user tags, not the Tag Genome
-  services?: { name: string; logo: string | null }[]; // which of the user's streaming services have it
 }
 
 // KEYWORD is how strongly one TMDB keyword applies: about as much as a tag two
@@ -144,11 +143,10 @@ export class Engine {
         GROUP BY movie_id HAVING count(DISTINCT person_id) >= ?)`);
       args.push(...q.people, q.everyone ? new Set(q.people).size : 1);
     }
-    const rows = this.catalogue.db.prepare(
+    return this.catalogue.db.prepare(
       `SELECT id, title, original_title AS originalTitle, year, runtime, rating, votes, poster, overview FROM movie
        ${where.length > 0 ? "WHERE " + where.join(" AND ") : ""}`,
     ).all(...args) as unknown as Row[];
-    return q.only ? rows.filter((m) => q.only!.has(m.id)) : rows;
   }
 
   #confidence(movie: number, genre: string): number {

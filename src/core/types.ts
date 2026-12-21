@@ -27,7 +27,6 @@ export interface Query {
   notGenres?: string[]; // leave these out
   language?: Place; // of the original version, ISO 639-1
   country?: Place; // where it's from, ISO 3166-1
-  only?: Set<number>; // only these movies, such as what's on the user's streaming services
   mode: Mode;
   count: number;
 }

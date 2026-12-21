@@ -18,18 +18,11 @@ export interface Chip {
 export interface Request {
   query: Query;
   chips: Chip[];
-  region?: string; // the user's streaming country, for where-to-watch links
 }
 
 const MAX_CHIPS = 12;
 
-// onMyServices gives what's on the user's streaming services, for stream=1;
-// undefined if they haven't chosen any.
-export function readRequest(
-  p: URLSearchParams,
-  engine: Engine,
-  onMyServices: () => Set<number> | undefined = () => undefined,
-): Request {
+export function readRequest(p: URLSearchParams, engine: Engine): Request {
   const c = engine.catalogue;
   const chips: Chip[] = [];
   const each = <T>(kind: Kind, find: (v: string) => { value: T; label: string } | undefined): T[] => {
@@ -88,7 +81,6 @@ export function readRequest(
       notGenres,
       language: place("lang", /^[a-z]{2}$/),
       country: place("country", /^[A-Z]{2}$/),
-      only: p.get("stream") === "1" ? onMyServices() : undefined,
       mode: (mode === "new" || mode === "rewatch" ? mode : "any") as Mode,
       count: Math.min(MAX_PICKS, Math.max(PICKS, n ?? PICKS)),
     },
@@ -101,7 +93,7 @@ export const PICKS = 10, MAX_PICKS = 50;
 // asksSomething tells an empty page from a request.
 export function asksSomething({ query: q, chips }: Request): boolean {
   return chips.length > 0 || q.mode === "rewatch" ||
-    [q.yearFrom, q.yearTo, q.minRuntime, q.maxRuntime, q.minRating, q.fame, q.language, q.country, q.only]
+    [q.yearFrom, q.yearTo, q.minRuntime, q.maxRuntime, q.minRating, q.fame, q.language, q.country]
       .some((v) => v !== undefined);
 }
 

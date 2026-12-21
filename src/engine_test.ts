@@ -55,10 +55,6 @@ Deno.test("language and country filter, either way", () => {
   assert(all.includes("Heathers at the Beach"));
 });
 
-Deno.test("only keeps to the movies given", () => {
-  assertEquals(titles({ only: new Set([113277, 78748]), count: 20 }).sort(), ["Alien", "Heat"]);
-});
-
 Deno.test("rating, fame and genres left out filter", () => {
   const all = titles({ count: 20 });
   assertEquals(titles({ minRating: 9, count: 20 }), ["The Godfather"]);
