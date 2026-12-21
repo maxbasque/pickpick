@@ -3,7 +3,6 @@ import type { App } from "../app.ts";
 import { log } from "../log.ts";
 import { asksSomething, readRequest, suggest } from "./query.ts";
 import { readAnswers, surprise } from "./surprise.ts";
-import { type Theme, THEMES } from "../db/user.ts";
 import {
   findPage,
   importPage,
@@ -47,10 +46,6 @@ export function routes(app: App): Handler {
       if (!file) return httpError("not found", 404);
       return new Response(file.body, { headers: { "Content-Type": file.type, "Cache-Control": "no-cache" } });
     }
-    if (pathname === "/theme.css") {
-      const file = files.get(`themes/${app.user.theme()}.css`)!;
-      return new Response(file.body, { headers: { "Content-Type": file.type, "Cache-Control": "no-store" } });
-    }
     const engine = app.engine;
     if (pathname === "/settings") {
       return page(settingsPage({
@@ -60,7 +55,6 @@ export function routes(app: App): Handler {
         dismissed: app.user.dismissed().length,
         hasTmdbToken: app.hasTmdbToken,
         letterboxd: app.letterboxdSummary(),
-        theme: app.user.theme(),
       }));
     }
     if (pathname === "/ingest") return page(ingestPanel(app.ingest, !engine).value);
@@ -150,12 +144,6 @@ export function routes(app: App): Handler {
         app.user.matchLetterboxd(uri, id, "manual");
       } else app.user.matchLetterboxd(uri, null, fix[1] === "skip" ? "skipped" : "open");
       return see("/import");
-    }
-    if (pathname === "/theme") {
-      const theme = String((await req.formData()).get("theme") ?? "");
-      if (!THEMES.includes(theme as Theme)) return httpError("no such look", 400);
-      app.user.setTheme(theme as Theme);
-      return see("/settings#look");
     }
     if (pathname === "/restore") {
       app.user.restoreDismissed();

@@ -212,20 +212,3 @@ Deno.test("language and country, and where to watch", async () => {
   assertStringIncludes(await text("/panel?like=113277"), "https://www.justwatch.com/ca/search?q=Collateral");
   assert(!page.includes("streaming"));
 });
-
-Deno.test("the look is chosen in Settings and served as /theme.css", async () => {
-  assertStringIncludes(await text("/theme.css"), "Sleeve"); // the default
-  const send = (theme: string) =>
-    handler(
-      new Request(base + "/theme", {
-        method: "POST",
-        body: new URLSearchParams({ theme }),
-        headers: { "sec-fetch-site": "same-origin" },
-      }),
-    );
-  assertEquals((await send("plaid")).status, 400);
-  assertEquals((await send("acid")).status, 303);
-  assertStringIncludes(await text("/theme.css"), "Acid");
-  assertStringIncludes(await text("/settings"), 'value="acid"');
-  await send("sleeve");
-});

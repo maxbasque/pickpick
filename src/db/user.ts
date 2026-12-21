@@ -3,10 +3,6 @@ import { dirname } from "@std/path";
 import type { Seen } from "../core/types.ts";
 
 // A film from a Letterboxd export. Ratings are Letterboxd's, out of 5.
-// THEMES are the looks in web/static/themes, the default first.
-export const THEMES = ["sleeve", "neon", "acid"] as const;
-export type Theme = (typeof THEMES)[number];
-
 export interface LetterboxdFilm {
   uri: string;
   name: string;
@@ -56,15 +52,6 @@ export class UserData {
       ) STRICT;
       CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `);
-  }
-
-  // theme is the look chosen in Settings, one of THEMES.
-  theme(): Theme {
-    const v = this.#db.prepare("SELECT value FROM setting WHERE key = 'theme'").get()?.value;
-    return THEMES.includes(v as Theme) ? v as Theme : THEMES[0];
-  }
-  setTheme(theme: Theme) {
-    this.#db.prepare("INSERT OR REPLACE INTO setting (key, value) VALUES ('theme', ?)").run(theme);
   }
 
   seen(): Map<number, Seen> {

@@ -389,9 +389,6 @@ $("#seen-list")?.addEventListener("click", async (e) => {
 
 // ---- settings -------------------------------------------------------------------
 
-// picking a look applies it at once
-document.querySelector(".looks")?.addEventListener("change", (e) => e.currentTarget.requestSubmit());
-
 const ingest = $("#ingest");
 if (ingest) {
   const watch = async () => {
