@@ -30,7 +30,7 @@ function page(tab: Tab, title: string, body: Safe): string {
         <script src="/static/app.js" type="module"></script>
       </head>
       <body>
-        <header><a class="brand" href="/"><img src="/static/icon.svg" alt="" width="26" height="26">PickPick</a>
+        <header><a class="brand" href="/"><img src="/static/icon.svg" alt="" width="30" height="30"><span>PickPick</span></a>
     <nav>${link("pick", "/", "Find a movie")}${link("surprise", "/surprise", "Surprise me")}${link(
       "seen",
       "/seen",

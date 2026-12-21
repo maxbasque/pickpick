@@ -34,6 +34,7 @@ What has actually been built, decided and checked. Update it at the end of each 
      - Find page: Language and From dropdowns, the 12 most common first ("Anything but English", "Anywhere but the US" at the top; Canada leads the countries), then all with 5+ movies by name.
      - Streaming services were built (per-service catalogues from TMDB's JustWatch data, a filter and a Settings section) and then removed by choice: the first fetch took minutes, and a link is enough.
      - Every card links to a JustWatch Canada search for the title ("Where to watch ↗").
+   - **Porcupine and bolder colours** (2026-12-20): the name plays on *porc-épic*, so the icon is now a VHS tape with a porcupine's head, feet and a crest of quills in the label colours. The palette moved to deep indigo with neon magenta, orange and yellow (gradient buttons, brand and meters) and teal for selected states; headings are bigger.
    - **Still open:** use it for a while and adjust from what feels wrong; maybe a "from my watchlist" filter (the Letterboxd watchlist has 312 films).
 
 ## Decisions
